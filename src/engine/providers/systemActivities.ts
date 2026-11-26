@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { useSettingsStore } from '../../settings/store';
-import { pulseEventBus } from '../events/bus';
-import { EventType } from '../events/types';
+import { useSettingsStore } from '../../settings/store.ts';
+import { pulseEventBus } from '../events/bus.ts';
+import { EventType } from '../events/types.ts';
 
 interface NativeSystemActivity {
   id: string;
@@ -12,36 +12,46 @@ interface NativeSystemActivity {
   deviceClass: 'audio' | 'keyboard' | 'mouse' | 'controller' | 'phone' | 'storage' | 'camera' | 'other' | null;
 }
 
+type SystemListener = (
+  eventName: string,
+  handler: (event: { payload: NativeSystemActivity }) => void,
+) => Promise<() => void>;
+
 export class SystemActivitiesProvider {
-  private static readonly USB_CONNECT_DEBOUNCE_MS = 10_000;
+  private readonly subscribe: SystemListener;
+  private readonly setNativeOptions: (options: { bluetooth: boolean; usb: boolean; screenshots: boolean }) => Promise<unknown>;
+
+  constructor(
+    subscribe: SystemListener = (eventName, handler) => listen<NativeSystemActivity>(eventName, handler),
+    setNativeOptions: (options: { bluetooth: boolean; usb: boolean; screenshots: boolean }) => Promise<unknown> = (options) =>
+      invoke('set_system_activity_options', options),
+  ) {
+    this.subscribe = subscribe;
+    this.setNativeOptions = setNativeOptions;
+  }
+
   private listener: Promise<() => void> | null = null;
   private unsubscribeSettings: (() => void) | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
+  private runId = 0;
   private recentIds = new Set<string>();
-  private lastUsbConnectAt = 0;
 
   start() {
     if (this.listener) return;
     this.stopped = false;
+    const runId = ++this.runId;
     this.unsubscribeSettings = useSettingsStore.subscribe((state, previous) => {
       const a = state.settings;
       const b = previous.settings;
       if (a.bluetoothActivity !== b.bluetoothActivity || a.usbActivity !== b.usbActivity || a.screenshotActivity !== b.screenshotActivity) this.syncOptions();
     });
-    this.listener = listen<NativeSystemActivity>('system-activity', ({ payload }) => {
+    const listening = this.subscribe('system-activity', ({ payload }) => {
       if (this.stopped) return;
       const settings = useSettingsStore.getState().settings;
-      // Windows may report several interface arrivals for one USB device (and
-      // can re-enumerate them in a burst after sleep). Pulse presents a single
-      // generic USB activity, so collapse that burst into one visible event.
-      const now = Date.now();
-      if (payload.kind === 'usb' && payload.action === 'connected'
-        && now - this.lastUsbConnectAt < SystemActivitiesProvider.USB_CONNECT_DEBOUNCE_MS) return;
       if (this.recentIds.has(payload.id)) return;
       if ((payload.kind === 'bluetooth' && !settings.bluetoothActivity) || (payload.kind === 'usb' && !settings.usbActivity) || (payload.kind === 'screenshot' && !settings.screenshotActivity)) return;
       this.recentIds.add(payload.id);
-      if (payload.kind === 'usb' && payload.action === 'connected') this.lastUsbConnectAt = now;
       if (this.recentIds.size > 512) this.recentIds.delete(this.recentIds.values().next().value!);
       const type = payload.kind === 'bluetooth' ? EventType.BLUETOOTH_ACTIVITY : payload.kind === 'usb' ? EventType.USB_ACTIVITY : EventType.SCREENSHOT_ACTIVITY;
       pulseEventBus.emit({
@@ -53,40 +63,46 @@ export class SystemActivitiesProvider {
         payload: { kind: payload.kind, action: payload.action, deviceName: payload.deviceName, deviceClass: payload.deviceClass },
       });
     }).then((unlisten) => {
+      if (this.stopped || runId !== this.runId) {
+        unlisten();
+        return () => {};
+      }
       this.syncOptions();
       return unlisten;
     }).catch((error) => {
-      this.listener = null;
-      this.unsubscribeSettings?.();
-      this.unsubscribeSettings = null;
+      if (runId === this.runId) {
+        this.listener = null;
+        this.unsubscribeSettings?.();
+        this.unsubscribeSettings = null;
+      }
       if (import.meta.env.DEV) console.warn('[SystemActivity] native event subscription failed', error);
-      if (!this.stopped) this.retryTimer = setTimeout(() => this.start(), 5000);
+      if (!this.stopped && runId === this.runId) this.retryTimer = setTimeout(() => this.start(), 5000);
       return () => {};
     });
+    this.listener = listening;
   }
 
   private syncOptions() {
     const { bluetoothActivity, usbActivity, screenshotActivity } = useSettingsStore.getState().settings;
-    void invoke('set_system_activity_options', { bluetooth: bluetoothActivity, usb: usbActivity, screenshots: screenshotActivity }).catch((error) => {
+    void this.setNativeOptions({ bluetooth: bluetoothActivity, usb: usbActivity, screenshots: screenshotActivity }).catch((error) => {
       if (import.meta.env.DEV) console.warn('[SystemActivity] could not update native watcher options', error);
     });
   }
 
   async stop() {
     this.stopped = true;
+    this.runId += 1;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.unsubscribeSettings?.();
     this.unsubscribeSettings = null;
-    void invoke('set_system_activity_options', { bluetooth: false, usb: false, screenshots: false }).catch(() => {});
+    void this.setNativeOptions({ bluetooth: false, usb: false, screenshots: false }).catch(() => {});
     const current = this.listener;
     if (current) {
       const unlisten = await current;
       unlisten();
       if (this.listener === current) this.listener = null;
     }
-    this.recentIds.clear();
-    this.lastUsbConnectAt = 0;
   }
 }
 

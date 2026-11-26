@@ -76,6 +76,11 @@ fn set_system_activity_options(bluetooth: bool, usb: bool, screenshots: bool) {
     system_activities::set_options(bluetooth, usb, screenshots);
 }
 
+#[tauri::command]
+fn get_privacy_state() -> privacy::PrivacyState {
+    privacy::current_state()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -124,6 +129,7 @@ pub fn run() {
             disable_autostart,
             set_clipboard_options,
             set_system_activity_options,
+            get_privacy_state,
             media::windows_media::media_toggle,
             media::windows_media::media_next,
             media::windows_media::media_prev,
@@ -224,13 +230,18 @@ pub fn run() {
 
             // Initialize hit region state
             app.handle().manage(Arc::new(Mutex::new(HitRegion {
-                width: 140.0,
-                height: 40.0,
+                width: 136.0,
+                height: 32.0,
+                pointer_width: 136.0,
+                pointer_height: 32.0,
+                pointer_offset_x: 0.0,
+                pointer_offset_y: 0.0,
                 retraction_enabled: false,
             })));
 
-            // Position the hidden window. The frontend reveals it only after
-            // persisted settings hydrate and onboarding/normal UI has rendered.
+            // Position Pulse at its compact ambient bounds before frontend
+            // settings hydrate; the native window remains click-through outside
+            // the active presentation region.
             window::setup_window(app.handle());
 
             // Start monitor event listener for display change recovery

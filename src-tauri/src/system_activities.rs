@@ -1,9 +1,11 @@
 use serde::Serialize;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Mutex, OnceLock,
 };
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -14,6 +16,116 @@ static STOP: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static THREAD: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
+static USB_EVENTS: OnceLock<Mutex<VecDeque<(String, bool)>>> = OnceLock::new();
+
+const USB_STARTUP_BASELINE: Duration = Duration::from_secs(2);
+const USB_CONNECT_SETTLE: Duration = Duration::from_millis(350);
+const USB_DISCONNECT_SETTLE: Duration = Duration::from_millis(800);
+
+#[derive(Default)]
+struct UsbTracker {
+    active: HashSet<String>,
+    pending: HashMap<String, (bool, Instant)>,
+    baseline_until: Option<Instant>,
+}
+
+impl UsbTracker {
+    fn with_baseline(devices: HashSet<String>, _now: Instant) -> Self {
+        Self {
+            active: devices,
+            pending: HashMap::new(),
+            baseline_until: None,
+        }
+    }
+
+    fn rebaseline(&mut self, devices: HashSet<String>, now: Instant) {
+        self.pending.clear();
+        self.active = devices;
+        self.baseline_until = Some(now + USB_STARTUP_BASELINE);
+    }
+
+    fn observe(&mut self, id: String, connected: bool, now: Instant) {
+        if self.baseline_until.is_some_and(|until| now < until) {
+            if connected {
+                self.active.insert(id.clone());
+            } else {
+                self.active.remove(&id);
+            }
+            self.pending.remove(&id);
+            return;
+        }
+        self.baseline_until = None;
+        if self.active.contains(&id) == connected {
+            self.pending.remove(&id);
+        } else {
+            match self.pending.get_mut(&id) {
+                Some((target, since)) if *target == connected => *since = now,
+                _ => {
+                    self.pending.insert(id, (connected, now));
+                }
+            }
+        }
+    }
+
+    fn settle(&mut self, now: Instant) -> Vec<bool> {
+        if self.baseline_until.is_some_and(|until| now < until) {
+            return Vec::new();
+        }
+        self.baseline_until = None;
+        let ready = self
+            .pending
+            .iter()
+            .filter_map(|(id, (connected, since))| {
+                let delay = if *connected {
+                    USB_CONNECT_SETTLE
+                } else {
+                    USB_DISCONNECT_SETTLE
+                };
+                (now.duration_since(*since) >= delay).then_some((id.clone(), *connected))
+            })
+            .collect::<Vec<_>>();
+        let mut emitted = Vec::new();
+        for (id, connected) in ready {
+            self.pending.remove(&id);
+            let changed = if connected {
+                self.active.insert(id)
+            } else {
+                self.active.remove(&id)
+            };
+            if changed {
+                emitted.push(connected);
+            }
+        }
+        emitted
+    }
+}
+
+fn physical_usb_key(path: &str) -> String {
+    let mut key = path.to_ascii_lowercase().replace('/', "\\");
+    // Windows gives each USB interface its own path with an MI_XX segment.
+    // Removing that segment groups the interfaces of a composite device.
+    let mut normalized = String::with_capacity(key.len());
+    let mut parts = key.split('&').peekable();
+    if let Some(first) = parts.next() {
+        normalized.push_str(first);
+    }
+    for part in parts {
+        let is_interface = part.len() >= 5
+            && part.starts_with("mi_")
+            && part[3..5].bytes().all(|byte| byte.is_ascii_hexdigit());
+        if is_interface {
+            if let Some(suffix) = part[5..].strip_prefix('#') {
+                normalized.push('#');
+                normalized.push_str(suffix);
+            }
+        } else {
+            normalized.push('&');
+            normalized.push_str(part);
+        }
+    }
+    key = normalized;
+    key
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,6 +276,11 @@ mod win {
                     BLUETOOTH_DEVICE_INFO, BLUETOOTH_DEVICE_SEARCH_PARAMS,
                     BLUETOOTH_FIND_RADIO_PARAMS, BTH_HCI_EVENT_INFO, GUID_BLUETOOTH_HCI_EVENT,
                 },
+                DeviceAndDriverInstallation::{
+                    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInterfaces,
+                    SetupDiGetClassDevsW, SetupDiGetDeviceInterfaceDetailW, DIGCF_DEVICEINTERFACE,
+                    DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA, SP_DEVICE_INTERFACE_DETAIL_DATA_W,
+                },
                 Usb::GUID_DEVINTERFACE_USB_DEVICE,
             },
             Foundation::{CloseHandle, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
@@ -174,8 +291,8 @@ mod win {
                 DBT_CUSTOMEVENT, DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE,
                 DBT_DEVTYP_DEVICEINTERFACE, DBT_DEVTYP_HANDLE, DEVICE_NOTIFY_WINDOW_HANDLE,
                 DEV_BROADCAST_DEVICEINTERFACE_W, DEV_BROADCAST_HANDLE, DEV_BROADCAST_HDR,
-                HWND_MESSAGE, MSG, PM_REMOVE, WINDOW_STYLE, WM_DEVICECHANGE, WNDCLASSW,
-                WS_EX_NOACTIVATE,
+                HWND_MESSAGE, MSG, PM_REMOVE, WINDOW_STYLE, WM_DEVICECHANGE, WM_POWERBROADCAST,
+                WNDCLASSW, WS_EX_NOACTIVATE,
             },
         },
     };
@@ -183,6 +300,66 @@ mod win {
     static BT_ACTIVE: OnceLock<Mutex<HashSet<u64>>> = OnceLock::new();
     static RADIO: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
     static BT_NOTIFY: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+    static USB_REBASE: AtomicBool = AtomicBool::new(false);
+
+    unsafe fn connected_usb_interfaces() -> HashSet<String> {
+        let mut devices = HashSet::new();
+        let Ok(set) = SetupDiGetClassDevsW(
+            Some(&GUID_DEVINTERFACE_USB_DEVICE),
+            PCWSTR::null(),
+            None,
+            DIGCF_PRESENT | DIGCF_DEVICEINTERFACE,
+        ) else {
+            return devices;
+        };
+
+        for index in 0..u32::MAX {
+            let mut interface = SP_DEVICE_INTERFACE_DATA {
+                cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
+                ..Default::default()
+            };
+            if SetupDiEnumDeviceInterfaces(
+                set,
+                None,
+                &GUID_DEVINTERFACE_USB_DEVICE,
+                index,
+                &mut interface,
+            )
+            .is_err()
+            {
+                break;
+            }
+            let mut required = 0u32;
+            let _ = SetupDiGetDeviceInterfaceDetailW(
+                set,
+                &interface,
+                None,
+                0,
+                Some(&mut required),
+                None,
+            );
+            if required < size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32 {
+                continue;
+            }
+            let mut buffer = vec![0u64; (required as usize).div_ceil(size_of::<u64>())];
+            let detail = buffer.as_mut_ptr() as *mut SP_DEVICE_INTERFACE_DETAIL_DATA_W;
+            (*detail).cbSize = size_of::<SP_DEVICE_INTERFACE_DETAIL_DATA_W>() as u32;
+            if SetupDiGetDeviceInterfaceDetailW(set, &interface, Some(detail), required, None, None)
+                .is_err()
+            {
+                continue;
+            }
+            let path_ptr = (*detail).DevicePath.as_ptr();
+            let mut length = 0usize;
+            while *path_ptr.add(length) != 0 {
+                length += 1;
+            }
+            let path = String::from_utf16_lossy(std::slice::from_raw_parts(path_ptr, length));
+            devices.insert(physical_usb_key(&path));
+        }
+        let _ = SetupDiDestroyDeviceInfoList(set);
+        devices
+    }
 
     // HCI notifications are not consistently raised for every Bluetooth profile.
     // A connected-device snapshot fills those gaps and shares BT_ACTIVE so it cannot
@@ -342,12 +519,64 @@ mod win {
             }
             log_dev("[Bluetooth] listener started");
             log_dev("[USB] listener started");
+            let baseline = connected_usb_interfaces();
+            if let Ok(mut active) = USB_ACTIVE.get_or_init(|| Mutex::new(HashSet::new())).lock() {
+                *active = baseline.clone();
+            }
+            let mut usb_tracker = UsbTracker::with_baseline(baseline, Instant::now());
             let mut bluetooth_initialized = false;
             let mut next_bluetooth_check = Instant::now();
+            let mut last_loop_at = Instant::now();
             while !STOP.load(Ordering::Acquire) {
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
+                }
+                let now = Instant::now();
+                if now.duration_since(last_loop_at) > Duration::from_secs(15) {
+                    USB_REBASE.store(true, Ordering::Release);
+                }
+                last_loop_at = now;
+                if USB_REBASE.swap(false, Ordering::AcqRel) {
+                    let baseline = connected_usb_interfaces();
+                    if let Some(active) = USB_ACTIVE.get() {
+                        if let Ok(mut devices) = active.lock() {
+                            *devices = baseline.clone();
+                        }
+                    }
+                    usb_tracker.rebaseline(baseline, now);
+                }
+                if let Some(queue) = USB_EVENTS.get() {
+                    if let Ok(mut pending) = queue.lock() {
+                        while let Some((key, connected)) = pending.pop_front() {
+                            usb_tracker.observe(key, connected, now);
+                        }
+                    }
+                }
+                let before_settle = usb_tracker.active.clone();
+                let stable_changes = usb_tracker.settle(now);
+                if usb_tracker.active != before_settle {
+                    if let Some(active) = USB_ACTIVE.get() {
+                        if let Ok(mut devices) = active.lock() {
+                            *devices = usb_tracker.active.clone();
+                        }
+                    }
+                }
+                if !stable_changes.is_empty() {
+                    if USB_ENABLED.load(Ordering::Acquire) {
+                        for connected in stable_changes {
+                            emit(
+                                "usb",
+                                Some(if connected {
+                                    "connected"
+                                } else {
+                                    "disconnected"
+                                }),
+                                Some("USB device".into()),
+                                Some("other"),
+                            );
+                        }
+                    }
                 }
                 if Instant::now() >= next_bluetooth_check {
                     if let Some(devices) = connected_bluetooth_devices() {
@@ -397,27 +626,17 @@ mod win {
                     while *ptr.add(len) != 0 {
                         len += 1;
                     }
-                    let key = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
-                        .to_lowercase();
-                    let active = USB_ACTIVE.get_or_init(|| Mutex::new(HashSet::new()));
-                    if USB_ENABLED.load(Ordering::Acquire) {
-                        if event == DBT_DEVICEARRIVAL && active.lock().unwrap().insert(key.clone())
-                        {
-                            emit(
-                                "usb",
-                                Some("connected"),
-                                Some("USB device".into()),
-                                Some("other"),
-                            );
-                        }
-                        if event == DBT_DEVICEREMOVECOMPLETE && active.lock().unwrap().remove(&key)
-                        {
-                            emit(
-                                "usb",
-                                Some("disconnected"),
-                                Some("USB device".into()),
-                                Some("other"),
-                            );
+                    let raw_path = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
+                    if event == DBT_DEVICEARRIVAL || event == DBT_DEVICEREMOVECOMPLETE {
+                        let events = USB_EVENTS.get_or_init(|| Mutex::new(VecDeque::new()));
+                        if let Ok(mut queue) = events.lock() {
+                            queue.push_back((
+                                physical_usb_key(&raw_path),
+                                event == DBT_DEVICEARRIVAL,
+                            ));
+                            if queue.len() > 1024 {
+                                queue.pop_front();
+                            }
                         }
                     }
                 } else if hdr.dbch_devicetype == DBT_DEVTYP_HANDLE && event == DBT_CUSTOMEVENT {
@@ -480,6 +699,9 @@ mod win {
                     }
                 }
             }
+        }
+        if msg == WM_POWERBROADCAST && wparam.0 as u32 == 0x0012 {
+            USB_REBASE.store(true, Ordering::Release);
         }
         DefWindowProcW(hwnd, msg, wparam, lparam)
     }
@@ -640,12 +862,101 @@ fn is_screenshot_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_screenshot_name;
+    use super::{
+        is_screenshot_name, physical_usb_key, UsbTracker, USB_CONNECT_SETTLE,
+        USB_DISCONNECT_SETTLE, USB_STARTUP_BASELINE,
+    };
+    use std::collections::HashSet;
+    use std::time::{Duration, Instant};
+
     #[test]
     fn only_windows_screenshot_filename_pattern_is_accepted() {
         assert!(is_screenshot_name("Screenshot (12).png"));
         assert!(!is_screenshot_name("holiday.png"));
         assert!(!is_screenshot_name("Screenshot.png"));
         assert!(!is_screenshot_name("Screenshot (2).jpg"));
+    }
+
+    #[test]
+    fn usb_startup_snapshot_ignores_existing_devices_and_tracks_new_connections() {
+        let now = Instant::now();
+        let existing = HashSet::from(["usb-a".to_string()]);
+        let mut tracker = UsbTracker::with_baseline(existing, now);
+        tracker.observe("usb-a".into(), true, now + Duration::from_millis(20));
+        assert!(tracker.settle(now + USB_CONNECT_SETTLE).is_empty());
+        tracker.observe(
+            "usb-new-after-start".into(),
+            true,
+            now + USB_CONNECT_SETTLE + Duration::from_millis(1),
+        );
+        assert_eq!(
+            tracker.settle(now + 2 * USB_CONNECT_SETTLE + Duration::from_millis(1)),
+            vec![true]
+        );
+        assert!(tracker.active.contains("usb-a"));
+        assert!(tracker.active.contains("usb-new-after-start"));
+    }
+
+    #[test]
+    fn composite_usb_interfaces_share_one_physical_device_identity() {
+        let interface_a = r"\\?\usb#vid_1234&pid_5678&mi_00#7&abc#{guid}";
+        let interface_b = r"\\?\usb#vid_1234&pid_5678&mi_01#7&abc#{guid}";
+        assert_eq!(physical_usb_key(interface_a), physical_usb_key(interface_b));
+    }
+
+    #[test]
+    fn genuine_usb_connection_and_tracked_disconnection_survive_hysteresis() {
+        let now = Instant::now();
+        let mut tracker = UsbTracker::with_baseline(HashSet::new(), now);
+        let ready = now;
+        tracker.observe("usb-a".into(), true, ready + Duration::from_millis(1));
+        assert!(tracker.settle(ready + USB_CONNECT_SETTLE).is_empty());
+        assert_eq!(
+            tracker.settle(ready + USB_CONNECT_SETTLE + Duration::from_millis(1)),
+            vec![true]
+        );
+
+        let removed = ready + USB_CONNECT_SETTLE + Duration::from_secs(1);
+        tracker.observe("usb-a".into(), false, removed);
+        assert!(tracker
+            .settle(removed + USB_DISCONNECT_SETTLE - Duration::from_millis(1))
+            .is_empty());
+        assert_eq!(tracker.settle(removed + USB_DISCONNECT_SETTLE), vec![false]);
+    }
+
+    #[test]
+    fn transient_reenumeration_and_unknown_removal_are_suppressed() {
+        let now = Instant::now();
+        let ready = now;
+        let mut tracker = UsbTracker::with_baseline(HashSet::from(["usb-a".to_string()]), now);
+        tracker.observe("usb-a".into(), false, ready);
+        tracker.observe("usb-a".into(), true, ready + Duration::from_millis(100));
+        tracker.observe("unknown".into(), false, ready + Duration::from_millis(150));
+        assert!(tracker
+            .settle(ready + USB_DISCONNECT_SETTLE + Duration::from_secs(1))
+            .is_empty());
+        assert!(tracker.active.contains("usb-a"));
+        assert!(!tracker.active.contains("unknown"));
+    }
+
+    #[test]
+    fn resume_rebaseline_adopts_devices_without_synthetic_notifications() {
+        let now = Instant::now();
+        let mut tracker = UsbTracker::with_baseline(HashSet::new(), now);
+        let resume = now + Duration::from_secs(1);
+        tracker.rebaseline(HashSet::from(["usb-still-connected".to_string()]), resume);
+        tracker.observe(
+            "usb-still-connected".into(),
+            true,
+            resume + Duration::from_millis(10),
+        );
+        tracker.observe(
+            "usb-attached-during-resume".into(),
+            true,
+            resume + Duration::from_millis(20),
+        );
+        assert!(tracker.settle(resume + USB_STARTUP_BASELINE).is_empty());
+        assert!(tracker.active.contains("usb-still-connected"));
+        assert!(tracker.active.contains("usb-attached-during-resume"));
     }
 }

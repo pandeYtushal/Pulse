@@ -14,8 +14,8 @@
     "windows": [
       {
         "title": "Pulse",
-        "width": 800,
-        "height": 600,
+        "width": 136,
+        "height": 32,
         "transparent": true,
         "noRedirectionBitmap": true,
         "decorations": false,

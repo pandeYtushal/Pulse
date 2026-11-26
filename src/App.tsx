@@ -50,7 +50,7 @@ function App() {
   // otherwise controls can render outside the active hit area.
   useEffect(() => {
     if (!isLoaded || !onboardingVisible) return;
-    invoke('set_hit_region', { width: 800, height: 600 }).catch((error) => {
+    invoke('set_hit_region', { width: 440, height: 570 }).catch((error) => {
       console.warn('[Pulse Startup] Could not update the hit region:', error);
     });
   }, [isLoaded, onboardingVisible]);

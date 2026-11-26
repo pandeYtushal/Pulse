@@ -1,18 +1,48 @@
 const PULSE_ENDPOINT = 'http://127.0.0.1:40523/download-event';
 
-// Cache to debounce similar events
 const lastUpdateMap = new Map();
+const lastKnownState = new Map();
+
+function eventTypeFor(item, previousState) {
+  if (item.state === 'complete') return 'completed';
+  if (item.state === 'interrupted') {
+    return item.error === 'USER_CANCELED' ? 'canceled' : 'interrupted';
+  }
+  if (item.state === 'in_progress') {
+    if (previousState === 'interrupted') return 'resumed';
+    if (item.paused) return 'paused';
+    return previousState ? 'progress' : 'started';
+  }
+  return 'progress';
+}
+
+function postWithRetry(url, payload, attempt = 0) {
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }).then((response) => {
+    if (!response.ok && attempt < 2) {
+      setTimeout(() => postWithRetry(url, payload, attempt + 1), 500 * (2 ** attempt));
+    }
+  }).catch(() => {
+    // The desktop app may be closed. Keep retries bounded so the service worker
+    // does not remain alive indefinitely; a later browser event will reconnect.
+    if (attempt < 2) setTimeout(() => postWithRetry(url, payload, attempt + 1), 500 * (2 ** attempt));
+  });
+}
 
 function sendToPulse(eventType, downloadItem) {
+  const id = String(downloadItem.id);
   const payload = {
     eventType,
     download: {
-      id: downloadItem.id.toString(),
+      id,
       filename: downloadItem.filename ? downloadItem.filename.split('\\').pop().split('/').pop() : 'Unknown',
-      status: downloadItem.state, // 'in_progress', 'complete', 'interrupted'
+      status: ['in_progress', 'complete', 'interrupted'].includes(downloadItem.state) ? downloadItem.state : 'in_progress',
       downloadedBytes: downloadItem.bytesReceived || 0,
       totalBytes: downloadItem.totalBytes > 0 ? downloadItem.totalBytes : null,
-      speed: downloadItem.estimatedEndTime ? downloadItem.bytesReceived : null,
+      speed: null,
       source: 'browser',
       timestamp: Date.now(),
       paused: downloadItem.paused || false,
@@ -21,17 +51,16 @@ function sendToPulse(eventType, downloadItem) {
     }
   };
 
-  fetch(PULSE_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  }).catch(() => {
-    // Pulse might not be running; ignore
-  });
+  postWithRetry(PULSE_ENDPOINT, payload);
+  lastKnownState.set(id, downloadItem.state);
+  if (downloadItem.state === 'complete') {
+    lastKnownState.delete(id);
+    lastUpdateMap.delete(downloadItem.id);
+  }
 }
 
 chrome.downloads.onCreated.addListener((downloadItem) => {
-  sendToPulse('started', downloadItem);
+  if (downloadItem.state === 'in_progress') sendToPulse('started', downloadItem);
 });
 
 chrome.downloads.onChanged.addListener((delta) => {
@@ -40,28 +69,33 @@ chrome.downloads.onChanged.addListener((delta) => {
       const item = results[0];
       const now = Date.now();
       const last = lastUpdateMap.get(item.id) || 0;
-      
-      // Throttle updates to max 10 times a second to prevent flooding
-      if (now - last > 100 || item.state !== 'in_progress') {
-        sendToPulse('progress', item);
+
+      const terminal = item.state === 'complete' || item.state === 'interrupted';
+      const resumed = delta.state?.newValue === 'in_progress' && delta.state?.previousValue === 'interrupted';
+      if (terminal || resumed || now - last > 100) {
+        sendToPulse(eventTypeFor(item, resumed ? 'interrupted' : lastKnownState.get(item.id)), item);
         lastUpdateMap.set(item.id, now);
       }
     }
   });
 });
 
+// Reconcile active and paused downloads when this extension starts or its
+// service worker wakes. Completed browser history is intentionally excluded.
+chrome.downloads.search({ state: 'in_progress' }, (items) => {
+  for (const item of items || []) {
+    sendToPulse(item.paused ? 'paused' : 'started', item);
+  }
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'PULSE_WEB_NOTIFICATION') {
-    fetch('http://127.0.0.1:40523/web-notification', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: Date.now().toString(),
-        appName: message.url || 'Browser',
-        title: message.title || '',
-        body: message.body || '',
-        timestamp: Date.now()
-      })
-    }).catch(() => {});
+    postWithRetry('http://127.0.0.1:40523/web-notification', {
+      id: Date.now().toString(),
+      appName: message.url || 'Browser',
+      title: message.title || '',
+      body: message.body || '',
+      timestamp: Date.now()
+    });
   }
 });

@@ -21,7 +21,7 @@ impl Default for PositionConfig {
     fn default() -> Self {
         Self {
             horizontal: "center".into(),
-            vertical_offset: 10,
+            vertical_offset: 2,
             display: "active".into(),
         }
     }
@@ -30,6 +30,18 @@ impl Default for PositionConfig {
 fn position_config() -> &'static Mutex<PositionConfig> {
     static CONFIG: OnceLock<Mutex<PositionConfig>> = OnceLock::new();
     CONFIG.get_or_init(|| Mutex::new(PositionConfig::default()))
+}
+
+fn pulse_dimensions() -> &'static Mutex<(f64, f64)> {
+    static DIMENSIONS: OnceLock<Mutex<(f64, f64)>> = OnceLock::new();
+    DIMENSIONS.get_or_init(|| Mutex::new((136.0, 32.0)))
+}
+
+fn current_pulse_dimensions() -> (f64, f64) {
+    pulse_dimensions()
+        .lock()
+        .map(|dimensions| *dimensions)
+        .unwrap_or((136.0, 32.0))
 }
 
 fn current_position_config() -> PositionConfig {
@@ -82,12 +94,31 @@ pub fn get_displays(window: tauri::WebviewWindow) -> Vec<DisplayInfo> {
 pub struct HitRegion {
     pub width: f64,
     pub height: f64,
+    pub pointer_width: f64,
+    pub pointer_height: f64,
+    pub pointer_offset_x: f64,
+    pub pointer_offset_y: f64,
     pub retraction_enabled: bool,
 }
 
 const RETRACTION_ENTER_DISTANCE: f64 = 16.0;
 const RETRACTION_EXIT_DISTANCE: f64 = 44.0;
 const RETRACTION_DEBOUNCE: Duration = Duration::from_millis(110);
+const TOP_EDGE_REVEAL_PADDING: f64 = 12.0;
+
+fn cursor_in_top_edge_reveal(
+    cursor_x: f64,
+    cursor_y: f64,
+    hit_x: f64,
+    hit_y: f64,
+    width: f64,
+    height: f64,
+) -> bool {
+    cursor_x >= hit_x - TOP_EDGE_REVEAL_PADDING
+        && cursor_x <= hit_x + width + TOP_EDGE_REVEAL_PADDING
+        && cursor_y >= hit_y - TOP_EDGE_REVEAL_PADDING
+        && cursor_y <= hit_y + height + TOP_EDGE_REVEAL_PADDING
+}
 
 fn update_retraction_state(
     retracted: &mut bool,
@@ -187,8 +218,9 @@ pub fn position_pulse(window: &tauri::WebviewWindow) {
         let wa_width = work_area.size.width as f64 / scale_factor;
         let wa_height = work_area.size.height as f64 / scale_factor;
         let offset = (config.vertical_offset.clamp(0, 40) as f64).min((wa_height - 1.0).max(0.0));
-        let width = wa_width.min(800.0).max(1.0);
-        let height = (wa_height - offset).min(600.0).max(1.0);
+        let (requested_width, requested_height) = current_pulse_dimensions();
+        let width = requested_width.min(wa_width).max(1.0);
+        let height = requested_height.min((wa_height - offset).max(1.0)).max(1.0);
         let physical_width = (width * scale_factor).round().max(1.0) as u32;
         let physical_height = (height * scale_factor).round().max(1.0) as u32;
 
@@ -238,12 +270,52 @@ pub fn set_position_config(app: AppHandle, config: PositionConfig) {
     }
 }
 
+#[tauri::command]
+pub fn set_hit_region(
+    app: AppHandle,
+    state: State<'_, Arc<Mutex<HitRegion>>>,
+    width: f64,
+    height: f64,
+    pointer_width: Option<f64>,
+    pointer_height: Option<f64>,
+    pointer_offset_x: Option<f64>,
+    pointer_offset_y: Option<f64>,
+) {
+    let width = width.clamp(1.0, 800.0);
+    let height = height.clamp(1.0, 600.0);
+    let pointer_width = pointer_width.unwrap_or(width).clamp(1.0, width);
+    let pointer_height = pointer_height.unwrap_or(height).clamp(1.0, height);
+    let pointer_offset_x = pointer_offset_x
+        .unwrap_or(0.0)
+        .clamp(0.0, width - pointer_width);
+    let pointer_offset_y = pointer_offset_y
+        .unwrap_or(0.0)
+        .clamp(0.0, height - pointer_height);
+    if let Ok(mut region) = state.lock() {
+        region.width = width;
+        region.height = height;
+        region.pointer_width = pointer_width;
+        region.pointer_height = pointer_height;
+        region.pointer_offset_x = pointer_offset_x;
+        region.pointer_offset_y = pointer_offset_y;
+    }
+    if let Ok(mut dimensions) = pulse_dimensions().lock() {
+        *dimensions = (width, height);
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        position_pulse(&window);
+    }
+}
+
 pub fn setup_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_decorations(false);
         let _ = window.set_shadow(false);
         let _ = window.set_always_on_top(true);
         let _ = window.set_skip_taskbar(true);
+        // Start click-through, then let the current presentation resize the
+        // native window before any content is exposed.
+        let _ = window.set_ignore_cursor_events(true);
 
         // The native window starts visible so production cannot remain hidden if
         // frontend hydration or its first IPC call is delayed. The transparent
@@ -260,6 +332,7 @@ pub fn setup_window(app: &AppHandle) {
 
             thread::spawn(move || {
                 let mut last_ignore_cursor_events = None;
+                let mut last_edge_hovered = None;
                 let mut retracted = false;
                 let mut approach_started: Option<Instant> = None;
                 let mut exit_started: Option<Instant> = None;
@@ -271,6 +344,10 @@ pub fn setup_window(app: &AppHandle) {
                     if !w.is_visible().unwrap_or(false) {
                         approach_started = None;
                         exit_started = None;
+                        if last_edge_hovered != Some(false) {
+                            last_edge_hovered = Some(false);
+                            let _ = app_handle.emit("pulse-edge-hover", false);
+                        }
                         if retracted {
                             retracted = false;
                             let _ = app_handle.emit("pulse-proximity", false);
@@ -286,9 +363,17 @@ pub fn setup_window(app: &AppHandle) {
                     if unsafe { GetCursorPos(&mut pt) }.is_err() {
                         approach_started = None;
                         exit_started = None;
+                        if last_edge_hovered != Some(false) {
+                            last_edge_hovered = Some(false);
+                            let _ = app_handle.emit("pulse-edge-hover", false);
+                        }
                         if retracted {
                             retracted = false;
                             let _ = app_handle.emit("pulse-proximity", false);
+                        }
+                        if last_ignore_cursor_events != Some(true) {
+                            last_ignore_cursor_events = Some(true);
+                            let _ = w.set_ignore_cursor_events(true);
                         }
                         continue;
                     }
@@ -301,24 +386,51 @@ pub fn setup_window(app: &AppHandle) {
                         let wy = pos.y as f64 / scale;
                         let ww = size.width as f64 / scale;
 
-                        let (hw, hh, retraction_enabled) = {
+                        let (
+                            shell_width,
+                            pointer_width,
+                            pointer_height,
+                            pointer_offset_x,
+                            pointer_offset_y,
+                            retraction_enabled,
+                        ) = {
                             let region = region_state
                                 .lock()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-                            (region.width, region.height, region.retraction_enabled)
+                            (
+                                region.width,
+                                region.pointer_width,
+                                region.pointer_height,
+                                region.pointer_offset_x,
+                                region.pointer_offset_y,
+                                region.retraction_enabled,
+                            )
                         };
 
                         let horizontal = current_position_config().horizontal;
-                        let hit_x = match horizontal.as_str() {
+                        let shell_x = match horizontal.as_str() {
                             "left" => wx,
-                            "right" => wx + ww - hw,
-                            _ => wx + (ww / 2.0) - (hw / 2.0),
+                            "right" => wx + ww - shell_width,
+                            _ => wx + (ww / 2.0) - (shell_width / 2.0),
                         };
-                        let hit_y = wy;
-                        let hit_right = hit_x + hw;
-                        let hit_bottom = hit_y + hh;
+                        let hit_x = shell_x + pointer_offset_x;
+                        let hit_y = wy + pointer_offset_y;
+                        let hit_right = hit_x + pointer_width;
+                        let hit_bottom = hit_y + pointer_height;
                         let is_inside =
                             mx >= hit_x && mx <= hit_right && my >= hit_y && my <= hit_bottom;
+                        let edge_hovered = cursor_in_top_edge_reveal(
+                            mx,
+                            my,
+                            hit_x,
+                            hit_y,
+                            pointer_width,
+                            pointer_height,
+                        );
+                        if last_edge_hovered != Some(edge_hovered) {
+                            last_edge_hovered = Some(edge_hovered);
+                            let _ = app_handle.emit("pulse-edge-hover", edge_hovered);
+                        }
 
                         let pad_x = 16.0;
                         let pad_y = 12.0;
@@ -360,14 +472,6 @@ pub fn setup_window(app: &AppHandle) {
                 }
             });
         }
-    }
-}
-
-#[tauri::command]
-pub fn set_hit_region(state: State<'_, Arc<Mutex<HitRegion>>>, width: f64, height: f64) {
-    if let Ok(mut region) = state.lock() {
-        region.width = width;
-        region.height = height;
     }
 }
 
@@ -444,6 +548,22 @@ pub fn start_display_recovery_loop(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn top_edge_reveal_is_limited_to_the_shell_hit_region() {
+        assert!(cursor_in_top_edge_reveal(
+            500.0, 20.0, 440.0, 10.0, 120.0, 30.0
+        ));
+        assert!(cursor_in_top_edge_reveal(
+            430.0, 8.0, 440.0, 10.0, 120.0, 30.0
+        ));
+        assert!(!cursor_in_top_edge_reveal(
+            300.0, 20.0, 440.0, 10.0, 120.0, 30.0
+        ));
+        assert!(!cursor_in_top_edge_reveal(
+            500.0, 60.0, 440.0, 10.0, 120.0, 30.0
+        ));
+    }
 
     #[test]
     fn position_preferences_are_bounded_and_keep_a_valid_monitor_choice() {

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { motion } from 'framer-motion';
 import { Bell, Cable, Monitor, RotateCcw, Settings, Shield, Trash2, X } from 'lucide-react';
 import { useSettingsStore } from '../settings/store';
 import { usePulseStore } from '../store/pulseStore';
@@ -12,12 +11,31 @@ type Page = 'general' | 'appearance' | 'activity' | 'privacy';
 function Toggle({ label, description, checked, onChange }: {
   label: string; description?: string; checked: boolean; onChange: (value: boolean) => void;
 }) {
-  return <div className="settings-row">
-    <div className="min-w-0"><div className="settings-label">{label}</div>{description && <div className="settings-description">{description}</div>}</div>
-    <button type="button" role="switch" aria-label={label} aria-checked={checked} onClick={() => onChange(!checked)} className={`settings-switch ${checked ? 'is-on' : ''}`}>
-      <motion.span animate={{ x: checked ? 16 : 0 }} transition={{ type: 'spring', stiffness: 500, damping: 34 }} />
-    </button>
-  </div>;
+  return (
+    <div
+      className="settings-row"
+      onClick={() => onChange(!checked)}
+      style={{ cursor: 'pointer', userSelect: 'none' }}
+    >
+      <div className="min-w-0">
+        <div className="settings-label">{label}</div>
+        {description && <div className="settings-description">{description}</div>}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-label={label}
+        aria-checked={checked}
+        onClick={(e) => {
+          e.stopPropagation();
+          onChange(!checked);
+        }}
+        className={`settings-switch ${checked ? 'is-on' : ''}`}
+      >
+        <span />
+      </button>
+    </div>
+  );
 }
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
@@ -25,7 +43,10 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 }
 
 export function SettingsPanel({ onClose }: { onClose: () => void }) {
-  const { settings, setSetting, resetSettings } = useSettingsStore();
+  const settings = useSettingsStore(state => state.settings);
+  const setSetting = useSettingsStore(state => state.setSetting);
+  const resetSettings = useSettingsStore(state => state.resetSettings);
+  const reopenOnboarding = useSettingsStore(state => state.reopenOnboarding);
   const notificationHistory = usePulseStore(state => state.notificationHistory);
   const [page, setPage] = useState<Page>('general');
   const [confirmReset, setConfirmReset] = useState(false);
@@ -57,12 +78,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
       {page === 'general' && <>
         <Group title="Startup"><Toggle label="Start Pulse with Windows" description="Open Pulse in the background after you sign in." checked={settings.startWithWindows} onChange={setStartup} /></Group>
         <Group title="Shortcut"><div className="settings-row"><div><div className="settings-label">Toggle Pulse</div><div className="settings-description">Show or hide the Pulse surface</div></div><kbd>Ctrl&nbsp; + &nbsp;Alt&nbsp; + &nbsp;P</kbd></div></Group>
+        <Group title="Getting Started"><div className="settings-row"><div><div className="settings-label">Welcome tour</div><div className="settings-description">Replay the introductory walkthrough and setup guide.</div></div><button className="settings-reset" style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.2)' }} onClick={() => { reopenOnboarding(); onClose(); }}>Start Tour</button></div></Group>
         <Group title="Reset"><div className="settings-row"><div><div className="settings-label">Restore default settings</div><div className="settings-description">Your onboarding status stays complete.</div></div><button className="settings-reset" onClick={() => setConfirmReset(true)}><RotateCcw size={13} /> Reset</button></div></Group>
       </>}
       {page === 'appearance' && <>
         <Group title="Position"><div className="settings-label">Choose where Pulse appears on your screen.</div>
           <PositionControls value={settings.position} onChange={position => set('position', position)} />
-          <button className="position-reset" type="button" onClick={() => set('position', { horizontal: 'center', verticalOffset: 10, display: 'active' })}><RotateCcw size={12} /> Reset to default</button>
+          <button className="position-reset" type="button" onClick={() => set('position', { horizontal: 'center', verticalOffset: 2, display: 'active' })}><RotateCcw size={12} /> Reset to default</button>
         </Group>
       </>}
       {page === 'activity' && <>

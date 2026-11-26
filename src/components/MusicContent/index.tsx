@@ -8,6 +8,7 @@ import { Progress } from "./Progress";
 import { MediaState, usePulseStore } from "../../store/pulseStore";
 import { useSetting } from "../../settings/store";
 import { pulseMotion } from "../../utils/motion";
+import { getMediaPlaybackPhase } from "../../utils/mediaPlayback";
 
 interface MusicContentProps {
   media: MediaState;
@@ -21,6 +22,33 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
   const setMode = usePulseStore(state => state.setMode);
   const privacyActive = privacy?.microphone_active || privacy?.camera_active;
   const cameraMicEnabled = useSetting('cameraMicIndicator');
+  const playbackPhase = getMediaPlaybackPhase(media.playback_status);
+  const playbackLabel = {
+    playing: 'Playing',
+    paused: 'Paused',
+    stopped: 'Stopped',
+    closed: 'Session closed',
+    unavailable: 'Status unavailable',
+  }[playbackPhase];
+
+  // Passive playback is represented by the waveform alone. The island itself
+  // handles pointer and keyboard activation to reveal the existing full view.
+  if (mode === "music") {
+    return (
+      <div className="flex h-full w-full items-center justify-center" aria-hidden="true">
+        <MiniVisualizer playbackStatus={media.playback_status} wide />
+      </div>
+    );
+  }
+
+  const privacyTitle = (() => {
+    if (!privacyActive) return '';
+    const parts: string[] = [];
+    if (privacy.camera_active) parts.push('Camera');
+    if (privacy.microphone_active) parts.push('Microphone');
+    const apps = privacy.active_apps?.length ? ` (${privacy.active_apps.join(', ')})` : '';
+    return `${parts.join(' & ')} in use${apps}`;
+  })();
 
   const handlePlayPause = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -68,7 +96,7 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
           </motion.button>
         )}
         <AlbumArt src={media.album_art} size={isExpanded ? 56 : 32} expanded={isExpanded} />
-        
+
         {!isExpanded && (
           <AnimatePresence mode="sync" initial={false}>
             {!isHovered ? (
@@ -117,6 +145,9 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
       {isExpanded && (
         <motion.div layout className="w-full text-center">
           <TrackInfo title={media.title || ""} artist={media.artist || ""} expanded={true} />
+          <span className="mt-1 inline-block text-[9px] font-medium uppercase tracking-[0.16em] text-white/40" aria-live="polite">
+            {playbackLabel}
+          </span>
         </motion.div>
       )}
 
@@ -126,31 +157,36 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
             className="w-[22px] h-4 flex items-center justify-end overflow-hidden"
             animate={{ opacity: isHovered ? 0 : 1 }}
             transition={{ duration: 0.18 }}
-            aria-hidden="true"
           >
             <MiniVisualizer playbackStatus={media.playback_status} />
           </motion.div>
-          
+
           <AnimatePresence>
             {privacyActive && cameraMicEnabled && (
-              <motion.div
-                key="privacy-dot"
-                initial={{ opacity: 0, scale: 0 }}
-                animate={{ opacity: [1, 0.45, 1], scale: [1, 1.15, 1] }}
-                exit={{
-                  opacity: 0,
-                  scale: 0,
-                  transition: {
-                    opacity: { duration: 0.12, repeat: 0 },
-                    scale: { duration: 0.12, repeat: 0 },
-                  },
-                }}
-                transition={{
-                  opacity: { repeat: Infinity, duration: 1.4, ease: "easeInOut" },
-                  scale:   { repeat: Infinity, duration: 1.4, ease: "easeInOut" },
-                }}
-                className="w-[5px] h-[5px] rounded-full bg-emerald-400/75 flex-shrink-0"
-              />
+              <div className="flex items-center gap-1.5 ml-1 pointer-events-auto" title={privacyTitle}>
+                {privacy.camera_active && (
+                  <motion.span
+                    key="music-cam-dot"
+                    initial={{ scale: 0, opacity: 0 }}
+                    animate={{ scale: [1, 1.25, 1], opacity: [1, 0.75, 1] }}
+                    exit={{ scale: 0, opacity: 0 }}
+                    transition={{ repeat: Infinity, duration: 1.6, ease: "easeInOut" }}
+                    className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] flex-shrink-0"
+                    aria-label="Camera active"
+                  />
+                )}
+                {privacy.microphone_active && (
+                  <motion.span
+                    key="music-mic-dot"
+                    initial={{ scale: 0, opacity: 0 }}
+                    animate={{ scale: [1, 1.25, 1], opacity: [1, 0.75, 1] }}
+                    exit={{ scale: 0, opacity: 0 }}
+                    transition={{ repeat: Infinity, duration: 1.6, ease: "easeInOut" }}
+                    className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] flex-shrink-0"
+                    aria-label="Microphone active"
+                  />
+                )}
+              </div>
             )}
           </AnimatePresence>
         </motion.div>
@@ -166,7 +202,7 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
             className="flex flex-col w-full gap-2 mt-auto"
           >
             <Progress media={media} />
-            
+
             <div className="flex items-center justify-center gap-7">
               <motion.button
                 type="button"
@@ -204,18 +240,24 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
 
             <AnimatePresence>
               {privacyActive && cameraMicEnabled && (
-                <motion.span
-                  key="expanded-privacy-dot"
-                  aria-label="Camera or microphone active"
-                  title="Camera or microphone active"
-                  className="absolute right-5 bottom-5 w-[5px] h-[5px] rounded-full bg-emerald-400/75"
-                  animate={{ opacity: [1, 0.45, 1] }}
-                  exit={{
-                    opacity: 0,
-                    transition: { opacity: { duration: 0.12, repeat: 0 } },
-                  }}
-                  transition={{ repeat: Infinity, duration: 1.6, ease: "easeInOut" }}
-                />
+                <div
+                  className="absolute right-5 bottom-5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 backdrop-blur-md"
+                  title={privacyTitle}
+                >
+                  {privacy.camera_active && (
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse" />
+                  )}
+                  {privacy.microphone_active && (
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse" />
+                  )}
+                  <span className="text-[10px] text-white/70 font-medium">
+                    {privacy.camera_active && privacy.microphone_active
+                      ? 'Cam & Mic'
+                      : privacy.camera_active
+                        ? 'Camera'
+                        : 'Mic'}
+                  </span>
+                </div>
               )}
             </AnimatePresence>
           </motion.div>
@@ -224,3 +266,4 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
     </motion.div>
   );
 }
+

@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { usePulseStore } from '../src/store/pulseStore.ts';
 import { EventBus } from '../src/engine/events/bus.ts';
 import { pulseEventBus } from '../src/engine/events/bus.ts';
 import { EventType } from '../src/engine/events/types.ts';
 import { ActivityEngine } from '../src/engine/activities/engine.ts';
+import { DownloadProvider } from '../src/engine/providers/downloads.ts';
+import { SystemActivitiesProvider } from '../src/engine/providers/systemActivities.ts';
+import { getPresentationLayout } from '../src/layout/presentation.ts';
+import { getMediaPlaybackPhase } from '../src/utils/mediaPlayback.ts';
 
 function resetStore() {
   usePulseStore.setState({
@@ -123,6 +129,48 @@ test('temporary notification consumption does not mutate source media state', ()
 
   assert.equal(usePulseStore.getState().media.title, 'Persistent Track');
   assert.equal(usePulseStore.getState().mode, 'music');
+});
+
+test('notification queue overlays media and restores the newest track without dropping queued items', () => {
+  resetStore();
+  const state = usePulseStore.getState();
+  state.setMedia(media('Track A'));
+  state.setMode('music');
+  state.addNotification(notification('queue-a'));
+  state.addNotification(notification('queue-b'));
+  state.setMode('notification');
+  state.setMedia(media('Track B'));
+
+  assert.equal(usePulseStore.getState().mode, 'notification');
+  assert.deepEqual(usePulseStore.getState().notifications.map(item => item.id), ['queue-a', 'queue-b']);
+  usePulseStore.getState().removeNotification('queue-a');
+  assert.equal(usePulseStore.getState().mode, 'notification');
+  assert.equal(usePulseStore.getState().notifications[0].id, 'queue-b');
+  usePulseStore.getState().removeNotification('queue-b');
+  assert.equal(usePulseStore.getState().mode, 'music');
+  assert.equal(usePulseStore.getState().media.title, 'Track B');
+});
+
+test('presentation layouts keep visual bounds and click regions synchronized', () => {
+  const idle = getPresentationLayout('idle');
+  assert.deepEqual(idle.shell, { width: 136, height: 32, borderRadius: 16 });
+  assert.deepEqual([idle.hitRegion.width, idle.hitRegion.height], [idle.shell.width, idle.shell.height]);
+  assert.equal(idle.retractionEnabled, false);
+
+  const expandedNotifications = getPresentationLayout('expanded-notification', 4);
+  assert.deepEqual(expandedNotifications.shell, { width: 360, height: 320, borderRadius: 24 });
+  assert.deepEqual(
+    [expandedNotifications.hitRegion.width, expandedNotifications.hitRegion.height],
+    [expandedNotifications.shell.width, expandedNotifications.shell.height],
+  );
+  assert.equal(expandedNotifications.retractionEnabled, false);
+});
+
+test('media playback phase distinguishes active, stopped, closed, and unavailable sessions', () => {
+  assert.deepEqual(
+    ['Playing', 'Paused', 'Stopped', 'Closed', 'Changing', undefined].map(getMediaPlaybackPhase),
+    ['playing', 'paused', 'stopped', 'closed', 'unavailable', 'unavailable'],
+  );
 });
 
 test('event bus deduplicates subscriptions and disposers release ownership', () => {
@@ -356,3 +404,228 @@ test('system activity does not interrupt notification presentation and a newer e
     t.mock.timers.reset();
   }
 });
+
+function fakeDownloadBridge() {
+  let handler = null;
+  let registrations = 0;
+  let removals = 0;
+  const provider = new DownloadProvider(async (_eventName, callback) => {
+    registrations += 1;
+    handler = callback;
+    return () => { removals += 1; };
+  }, () => true);
+  return {
+    provider,
+    send: (eventType, item) => handler({ payload: { eventType, download: item } }),
+    get registrations() { return registrations; },
+    get removals() { return removals; },
+  };
+}
+
+test('download provider maps terminal state without requiring a final 100 percent progress event', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  resetStore();
+  const bridge = fakeDownloadBridge();
+  const engine = new ActivityEngine();
+  try {
+    usePulseStore.getState().setMedia(media('Track while downloading'));
+    usePulseStore.getState().setMode('music');
+    engine.start();
+    bridge.provider.start();
+    bridge.send('started', download('chrome-complete'));
+    t.mock.timers.tick(0);
+    bridge.send('completed', { ...download('chrome-complete', 'complete'), downloadedBytes: 99, totalBytes: 100 });
+    t.mock.timers.tick(0);
+    assert.equal(usePulseStore.getState().downloads.length, 0);
+    assert.equal(usePulseStore.getState().completedDownload.status, 'complete');
+    t.mock.timers.tick(2500);
+    assert.equal(usePulseStore.getState().completedDownload, null);
+    assert.equal(usePulseStore.getState().mode, 'music');
+    assert.equal(usePulseStore.getState().media.title, 'Track while downloading');
+  } finally {
+    void bridge.provider.stop();
+    engine.stop();
+    t.mock.timers.reset();
+  }
+});
+
+test('download provider preserves pause, resumable interruption, resume, failure, and cancellation states', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  resetStore();
+  const bridge = fakeDownloadBridge();
+  const engine = new ActivityEngine();
+  const seen = [];
+  const unlisten = pulseEventBus.subscribe(event => seen.push(event));
+  try {
+    engine.start();
+    bridge.provider.start();
+    const item = (status, extra = {}) => ({ ...download('chrome-resume', status), timestamp: Date.now(), ...extra });
+    bridge.send('started', item('in_progress'));
+    bridge.send('paused', item('in_progress', { paused: true, canResume: true }));
+    t.mock.timers.tick(0);
+    assert.equal(usePulseStore.getState().downloads[0].paused, true);
+    bridge.send('interrupted', item('interrupted', { canResume: true, error: 'NETWORK_FAILED' }));
+    t.mock.timers.tick(0);
+    assert.equal(usePulseStore.getState().downloads.length, 0);
+    bridge.send('resumed', item('in_progress', { canResume: true }));
+    t.mock.timers.tick(0);
+    assert.equal(usePulseStore.getState().downloads.length, 1);
+    assert.ok(seen.some(event => event.type === EventType.DOWNLOAD_FAILED));
+    assert.ok(seen.some(event => event.type === EventType.DOWNLOAD_STARTED));
+    bridge.send('canceled', item('interrupted', { canResume: false, error: 'USER_CANCELED' }));
+    t.mock.timers.tick(0);
+    assert.equal(usePulseStore.getState().downloads.length, 0);
+    assert.equal(usePulseStore.getState().completedDownload, null);
+    assert.ok(seen.some(event => event.type === EventType.DOWNLOAD_CANCELED));
+  } finally {
+    unlisten();
+    void bridge.provider.stop();
+    engine.stop();
+    t.mock.timers.reset();
+  }
+});
+
+test('duplicate and out-of-order download events upsert one item and cannot revive terminal work', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  resetStore();
+  const bridge = fakeDownloadBridge();
+  const engine = new ActivityEngine();
+  try {
+    engine.start();
+    bridge.provider.start();
+    const base = { ...download('chrome-order'), timestamp: 10 };
+    bridge.send('started', base);
+    t.mock.timers.tick(0);
+    const progress = { ...base, timestamp: 20, downloadedBytes: 60 };
+    bridge.send('progress', progress);
+    bridge.send('progress', progress);
+    bridge.send('progress', { ...progress, timestamp: 15, downloadedBytes: 80 });
+    t.mock.timers.tick(0);
+    assert.equal(usePulseStore.getState().downloads.length, 1);
+    assert.equal(usePulseStore.getState().downloads[0].downloadedBytes, 60);
+    bridge.send('completed', { ...base, status: 'complete', timestamp: 30 });
+    bridge.send('progress', { ...base, timestamp: 31, downloadedBytes: 100 });
+    t.mock.timers.tick(0);
+    assert.equal(usePulseStore.getState().downloads.length, 0);
+    assert.equal(usePulseStore.getState().completedDownload.id, 'chrome-order');
+  } finally {
+    void bridge.provider.stop();
+    engine.stop();
+    t.mock.timers.reset();
+  }
+});
+
+test('download provider start/stop is idempotent and releases late listener registration', async () => {
+  let resolveListen;
+  let removed = 0;
+  const provider = new DownloadProvider(() => new Promise(resolve => { resolveListen = resolve; }), () => true);
+  provider.start();
+  provider.start();
+  const stopped = provider.stop();
+  resolveListen(() => { removed += 1; });
+  await stopped;
+  assert.equal(removed, 1);
+  provider.start();
+  provider.start();
+  assert.equal(typeof resolveListen, 'function');
+  const stoppedAgain = provider.stop();
+  resolveListen(() => { removed += 1; });
+  await stoppedAgain;
+  assert.equal(removed, 2);
+});
+
+test('system activity provider owns one listener, deduplicates events, and can restart cleanly', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  resetStore();
+  let handler;
+  let registrations = 0;
+  let removals = 0;
+  const provider = new SystemActivitiesProvider(async (_eventName, callback) => {
+    registrations += 1;
+    handler = callback;
+    return () => { removals += 1; };
+  }, async () => {});
+  const engine = new ActivityEngine();
+  try {
+    engine.start();
+    provider.start();
+    provider.start();
+    await Promise.resolve();
+    const event = { payload: { id: 'usb-dedup', kind: 'usb', action: 'connected', deviceName: 'USB device', deviceClass: 'storage' } };
+    handler(event);
+    handler(event);
+    t.mock.timers.tick(0);
+    assert.equal(registrations, 1);
+    assert.equal(usePulseStore.getState().systemActivity.id, 'usb-dedup');
+
+    await provider.stop();
+    assert.equal(removals, 1);
+    provider.start();
+    provider.start();
+    await Promise.resolve();
+    assert.equal(registrations, 2);
+    await provider.stop();
+    assert.equal(removals, 2);
+  } finally {
+    await provider.stop();
+    engine.stop();
+    t.mock.timers.reset();
+  }
+});
+
+function loadDownloadExtension(initialDownloads) {
+  const listeners = { created: null, changed: null, message: null };
+  const downloads = new Map(initialDownloads.map(item => [item.id, item]));
+  const sent = [];
+  const chrome = {
+    downloads: {
+      onCreated: { addListener: handler => { listeners.created = handler; } },
+      onChanged: { addListener: handler => { listeners.changed = handler; } },
+      search: (query, callback) => {
+        if (query.id !== undefined) callback(downloads.has(query.id) ? [downloads.get(query.id)] : []);
+        else if (query.state === 'in_progress') callback([...downloads.values()].filter(item => item.state === 'in_progress'));
+      },
+    },
+    runtime: { onMessage: { addListener: handler => { listeners.message = handler; } } },
+  };
+  const source = readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8');
+  runInNewContext(source, {
+    chrome,
+    fetch: async (_url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; },
+    setTimeout: () => 0,
+    Date,
+    Map,
+  });
+  return { listeners, downloads, sent };
+}
+
+test('extension startup reconciles active and paused downloads, not completed history', async () => {
+  const { sent } = loadDownloadExtension([
+    { id: 1, filename: 'active.zip', state: 'in_progress', bytesReceived: 2, totalBytes: 10, paused: false },
+    { id: 2, filename: 'paused.zip', state: 'in_progress', bytesReceived: 3, totalBytes: 10, paused: true },
+    { id: 3, filename: 'old.zip', state: 'complete', bytesReceived: 10, totalBytes: 10 },
+  ]);
+  await Promise.resolve();
+  assert.deepEqual(sent.map(event => event.eventType), ['started', 'paused']);
+  assert.deepEqual(sent.map(event => event.download.status), ['in_progress', 'in_progress']);
+});
+
+test('extension forwards complete, canceled, interrupted, and resumed Chrome states explicitly', async () => {
+  const { listeners, downloads, sent } = loadDownloadExtension([]);
+  const current = { id: 20, filename: 'update.zip', state: 'in_progress', bytesReceived: 5, totalBytes: 20, paused: false, canResume: true };
+  listeners.created(current);
+  downloads.set(20, { ...current, state: 'complete', bytesReceived: 19 });
+  listeners.changed({ id: 20, state: { previousValue: 'in_progress', newValue: 'complete' } });
+  downloads.set(20, { ...current, state: 'interrupted', error: 'NETWORK_FAILED' });
+  listeners.changed({ id: 20, state: { previousValue: 'in_progress', newValue: 'interrupted' } });
+  downloads.set(20, { ...current, state: 'interrupted', error: 'USER_CANCELED', canResume: false });
+  listeners.changed({ id: 20, state: { previousValue: 'in_progress', newValue: 'interrupted' } });
+  downloads.set(20, { ...current, state: 'in_progress', bytesReceived: 6 });
+  listeners.changed({ id: 20, state: { previousValue: 'interrupted', newValue: 'in_progress' } });
+  await Promise.resolve();
+
+  assert.deepEqual(sent.map(event => event.eventType), ['started', 'completed', 'interrupted', 'canceled', 'resumed']);
+  assert.deepEqual(sent.slice(1, 4).map(event => event.download.status), ['complete', 'interrupted', 'interrupted']);
+});
+
+

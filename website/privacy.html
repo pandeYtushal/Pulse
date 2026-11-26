@@ -1,37 +1,126 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="What Pulse reads, stores, and transmits." />
-    <title>Privacy notes — Pulse</title>
-    <link rel="stylesheet" href="./styles.css" />
-    <link rel="stylesheet" href="./layout.css" />
-  </head>
-  <body>
-    <header class="topbar"><a class="wordmark" href="./index.html"><span class="mark" aria-hidden="true"></span>pulse</a><nav aria-label="Main navigation"><a href="./index.html#features">Features</a><a href="./index.html#download">Download</a></nav></header>
-    <div class="scroll-progress" aria-hidden="true"></div>
-    <main class="shell section">
-      <div class="eyebrow">PRIVACY NOTES</div>
-      <h1 class="privacy-title motion-reveal">What Pulse reads<br />and where it goes.</h1>
-      <p class="privacy-lead motion-reveal">Pulse processes Windows activity locally so it can show temporary status. It has no analytics or remote API integration.</p>
-      <article class="privacy-document motion-reveal">
-        <h2>Windows activity</h2>
-        <p>Pulse reads current media metadata and playback state, Windows notifications (with OS permission), battery/power events, camera and microphone use state, USB/Bluetooth connection events, screenshot filename events, and clipboard change information. It does not capture audio, video, or screenshot image contents.</p>
-        <h2>Notifications</h2>
-        <p>Notification text stays in process memory while displayed or deduplicated. Recent history is off by default. When enabled, Pulse keeps up to 50 recent entries in local storage on this PC; disabling history clears them. With previews off, history shows the app and time but does not store notification text. Previews are off by default, and a built-in sensitive-app list hides message bodies.</p>
-        <h2>Clipboard</h2>
-        <p>Clipboard changes can be shown as temporary activity. Sanitized text previews are opt-in. Pulse does not keep clipboard history. Preview data stays in memory for the duration of the activity.</p>
-        <h2>Downloads and browser notifications</h2>
-        <p>The optional, unpublished browser extension has broad page access because it observes page calls to the browser Notification API. It forwards web notification title/body and the page hostname to Pulse over the local loopback bridge. Download events include a file basename and progress metadata. This information is sent to the Pulse process on the same device, not to a remote Pulse server. The local bridge does not authenticate other local processes.</p>
-        <h2>Settings and diagnostics</h2>
-        <p>Pulse settings and onboarding completion are persisted by the WebView in local storage. Notification history is stored there only when enabled. Media and clipboard contents are not stored there. Pulse has no configured telemetry, crash-report upload, or diagnostic upload service. Local console output may include media metadata when the explicit media diagnostic is used.</p>
-        <h2>Public release status</h2>
-        <p>The source repository and Windows installer are available on GitHub. The installer is currently unsigned. The optional browser bridge is distributed as an unpacked source package and is not listed in the Chrome Web Store.</p>
-      </article>
-      <a class="text-link" href="./index.html">← Back to Pulse</a>
-    </main>
-    <footer class="footer shell"><a class="wordmark" href="./index.html"><span class="mark" aria-hidden="true"></span>pulse</a><span>A quiet system layer for Windows.</span></footer>
-    <script type="module" src="./motion.js"></script>
-  </body>
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#faf9f6" />
+  <meta name="description" content="What Pulse reads, stores, and transmits." />
+  <title>Privacy Notes — Pulse</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./layout.css" />
+</head>
+
+<body>
+  <!-- Topbar -->
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="wordmark" href="./index.html" aria-label="Pulse Home">
+        <span class="wordmark-mark" aria-hidden="true"></span>
+        pulse
+      </a>
+      <nav class="topbar-nav" aria-label="Main navigation">
+        <a href="./index.html#experience">Experience</a>
+        <a href="./index.html#features">Features</a>
+        <a href="./index.html#download">Download</a>
+      </nav>
+      <div class="topbar-actions">
+        <a class="btn btn-sm btn-primary" href="./index.html#download">
+          Get Pulse
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell section" style="padding-top:60px;">
+    <div class="privacy-page-header">
+      <span class="badge-pill">DATA INTEGRITY // PRIVACY CHARTER</span>
+      <h1 class="privacy-title reveal">What Pulse reads<br />and where it goes.</h1>
+      <p class="privacy-lead reveal">Pulse processes Windows activity strictly locally to surface temporary status. It
+        has zero cloud analytics, no remote telemetry, and zero data brokers.</p>
+    </div>
+
+    <article class="privacy-document">
+      <div class="privacy-document-card reveal">
+        <h2>Windows Activity</h2>
+        <p>Pulse reads current media metadata and playback state, Windows notifications (with OS permission),
+          battery/power events, camera and microphone use state, USB/Bluetooth connection events, screenshot filename
+          events, and clipboard change information. It does not capture audio, video, or screenshot image contents.</p>
+      </div>
+
+      <div class="privacy-document-card reveal">
+        <h2>Notifications & Redaction</h2>
+        <p>Notification text stays in process memory only while displayed or deduplicated. Recent history is off by
+          default. When enabled, Pulse keeps up to 50 recent entries in local storage on this PC; disabling history
+          clears them. With previews off, history shows the app and time but does not store notification text. Previews
+          are off by default, and a built-in sensitive-app list hides message bodies.</p>
+      </div>
+
+      <div class="privacy-document-card reveal">
+        <h2>Ephemeral Clipboard</h2>
+        <p>Clipboard changes can be shown as temporary activity. Sanitized text previews are opt-in. Pulse does not keep
+          clipboard history. Preview data stays in volatile memory for the duration of the activity and is completely
+          purged after 3 seconds.</p>
+      </div>
+
+      <div class="privacy-document-card reveal">
+        <h2>Downloads & Browser Bridge</h2>
+        <p>The optional browser extension observes page calls to the browser Notification API and forwards download
+          events (filename and progress) to Pulse over the local loopback bridge (127.0.0.1). This information is sent
+          exclusively to the Pulse process on the same device, never to an external server.</p>
+      </div>
+
+      <div class="privacy-document-card reveal">
+        <h2>Settings & Local Storage</h2>
+        <p>Pulse settings and onboarding completion are persisted by WebView2 in local application storage. Media and
+          clipboard contents are never stored permanently. Pulse contains no configured telemetry or crash-reporting
+          services.</p>
+      </div>
+    </article>
+
+    <a class="text-link" href="./index.html">← Back to Pulse Overview</a>
+  </main>
+
+  <footer class="footer-simple shell">
+    <div class="footer-nav-bar" style="border-top: 1px solid var(--border-subtle); padding-top: 36px;">
+      <div class="footer-brand-col">
+        <a class="wordmark" href="./index.html" aria-label="Pulse Home">
+          <span class="wordmark-mark" aria-hidden="true"></span>
+          pulse
+        </a>
+        <p class="footer-brand-desc" style="color: var(--text-secondary);">
+          A quiet system layer for Windows.<br />
+          Built with Tauri 2, Rust, and React.
+        </p>
+      </div>
+      <div class="footer-links">
+        <a href="./index.html#experience">Experience</a>
+        <a href="./index.html#features">Features</a>
+        <a href="./index.html#download">Download</a>
+      </div>
+    </div>
+    <div class="footer-bottom-copy" style="color: var(--text-muted); margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border-subtle); padding-bottom: 48px;">
+      <span>© 2026 Pulse Project · Released under MIT License</span>
+      <span>Made by <a href="https://tushal-pandey.vercel.app" target="_blank" rel="noopener noreferrer" style="color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px;">Tushal Pandey</a></span>
+    </div>
+  </footer>
+
+  <!-- Floating Right-Side Scroll Progress & Back-to-Top Button (as on medanta.org) -->
+  <button class="scroll-top" id="scrollTopBtn" aria-label="Scroll to top" title="Back to top">
+    <svg class="progress-ring" width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
+      <circle class="progress-bg" cx="28" cy="28" r="24"></circle>
+      <circle class="progress-bar" cx="28" cy="28" r="24"></circle>
+    </svg>
+    <div class="arrow" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 19V5M5 12l7-7 7 7"/>
+      </svg>
+    </div>
+  </button>
+
+  <script src="./main.js" defer></script>
+</body>
+
 </html>

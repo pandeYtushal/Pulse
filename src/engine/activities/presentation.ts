@@ -98,13 +98,15 @@ class PresentationManager {
       const status = activity.state === ActivityState.COMPLETED ? 'complete' : 'interrupted';
       const completedDownload = { ...activity.payload, status };
       store.finishDownload(completedDownload);
-      const previousTimer = this.completionTimers.get(activity.payload.id);
-      if (previousTimer) clearTimeout(previousTimer);
-      const timer = setTimeout(() => {
-        this.completionTimers.delete(activity.payload.id);
-        usePulseStore.getState().clearDownloadCompletion(activity.payload.id);
-      }, 2500);
-      this.completionTimers.set(activity.payload.id, timer);
+      if (usePulseStore.getState().completedDownload?.id === activity.payload.id) {
+        const previousTimer = this.completionTimers.get(activity.payload.id);
+        if (previousTimer) clearTimeout(previousTimer);
+        const timer = setTimeout(() => {
+          this.completionTimers.delete(activity.payload.id);
+          usePulseStore.getState().clearDownloadCompletion(activity.payload.id);
+        }, 2500);
+        this.completionTimers.set(activity.payload.id, timer);
+      }
     } else if (activity.type === ActivityType.DOWNLOAD) {
       let eventTypeStr = 'progress';
       if (activity.state === ActivityState.STARTED) eventTypeStr = 'started';

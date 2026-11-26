@@ -1,52 +1,70 @@
-import { animate, inView, scroll, stagger } from 'https://cdn.jsdelivr.net/npm/motion@13.4.6/+esm';
+/**
+ * Pulse — Motion & Animation Controller
+ * Uses motion library when available or progressive enhancement fallback.
+ */
 
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+(async () => {
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduceMotion) return;
 
-if (!reduceMotion) {
-  // Only hide reveal targets after Motion has loaded. The page remains complete
-  // and readable if the optional animation module is unavailable.
-  document.documentElement.classList.add('motion-ready');
+  try {
+    const { animate, inView, scroll, stagger } = await import('https://cdn.jsdelivr.net/npm/motion@13.4.6/+esm');
 
-  const heroTargets = [
-    '.hero-content .eyebrow',
-    '.hero-content h1',
-    '.hero-content .hero-copy',
-    '.hero-content .hero-actions',
-    '.hero-content .hero-status',
-    '.hero-content .hero-rule',
-  ].flatMap(selector => [...document.querySelectorAll(selector)]);
+    document.documentElement.classList.add('motion-ready');
 
-  animate(heroTargets, { opacity: [0, 1], y: [18, 0] }, {
-    duration: 0.68,
-    delay: stagger(0.075),
-    ease: [0.22, 1, 0.36, 1],
-  });
+    // Hero content stagger
+    const heroElements = [
+      '.hero-badge',
+      '.hero h1',
+      '.hero-copy',
+      '.hero-actions',
+      '.hero-status-row',
+      '.hero-stats-strip',
+    ].flatMap((sel) => [...document.querySelectorAll(sel)]);
 
-  const heroVisual = document.querySelector('.hero-visual');
-  if (heroVisual) {
-    animate(heroVisual, { opacity: [0, 1], y: [14, 0], scale: [0.985, 1] }, {
-      duration: 0.9,
-      delay: 0.24,
-      ease: [0.22, 1, 0.36, 1],
+    if (heroElements.length) {
+      animate(heroElements, { opacity: [0, 1], y: [24, 0] }, {
+        duration: 0.7,
+        delay: stagger(0.08),
+        ease: [0.16, 1, 0.3, 1],
+      });
+    }
+
+    // Hero Visual showcase entrance
+    const heroVisual = document.querySelector('.hero-showcase');
+    if (heroVisual) {
+      animate(heroVisual, { opacity: [0, 1], y: [30, 0], scale: [0.97, 1] }, {
+        duration: 0.9,
+        delay: 0.25,
+        ease: [0.16, 1, 0.3, 1],
+      });
+    }
+
+    // Bento cards stagger
+    inView('.bento-grid', () => {
+      animate('.bento-item', { opacity: [0, 1], y: [20, 0] }, {
+        duration: 0.65,
+        delay: stagger(0.09),
+        ease: [0.16, 1, 0.3, 1],
+      });
     });
+
+    // Experience steps stagger
+    inView('.flow-grid', () => {
+      animate('.flow-card', { opacity: [0, 1], y: [20, 0] }, {
+        duration: 0.6,
+        delay: stagger(0.12),
+        ease: [0.16, 1, 0.3, 1],
+      });
+    });
+
+    // Scroll progress synchronization
+    const scrollBar = document.querySelector('.scroll-progress');
+    if (scrollBar) {
+      scroll(animate(scrollBar, { scaleX: [0, 1] }, { ease: 'linear' }));
+    }
+  } catch (err) {
+    // If CDN fails, the standard CSS transitions and IntersectionObserver in main.js take care of everything
+    document.documentElement.classList.add('motion-fallback');
   }
-
-  inView('.motion-item', element => {
-    animate(element, { opacity: [0, 1], y: [20, 0] }, {
-      duration: 0.62,
-      ease: [0.22, 1, 0.36, 1],
-    });
-  });
-
-  inView('.motion-reveal', element => {
-    animate(element, { opacity: [0, 1], y: [22, 0] }, {
-      duration: 0.68,
-      ease: [0.22, 1, 0.36, 1],
-    });
-  });
-
-  const progress = document.querySelector('.scroll-progress');
-  if (progress) {
-    scroll(animate(progress, { scaleX: [0, 1] }, { ease: 'linear' }));
-  }
-}
+})();

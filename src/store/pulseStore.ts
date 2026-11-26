@@ -61,7 +61,7 @@ function writeNotificationHistory(history: PulseNotification[]) {
 export interface DownloadItem {
   id: string;
   filename: string;
-  status: 'in_progress' | 'complete' | 'interrupted' | string;
+  status: 'in_progress' | 'complete' | 'interrupted';
   downloadedBytes: number;
   totalBytes: number | null;
   speed: number | null;
@@ -272,7 +272,12 @@ export const usePulseStore = create<PulseStore>((set) => {
     };
   }),
   updateDownload: (download, eventType) => set((state) => {
-    if (terminalDownloadIds.has(download.id)) return state;
+    if (terminalDownloadIds.has(download.id)) {
+      // A browser may resume a resumable interruption with the same Chrome ID.
+      // The provider emits `started` only for that new sequence.
+      if (eventType !== 'started') return state;
+      terminalDownloadIds.delete(download.id);
+    }
 
     // Terminal events remove presentation candidates immediately. Late progress
     // must not reinsert an item after its lifecycle has ended.
@@ -319,13 +324,15 @@ export const usePulseStore = create<PulseStore>((set) => {
     
     return {
       downloads: nextDownloads,
+      completedDownload: eventType === 'started' ? null : state.completedDownload,
       mode: nextMode
     };
   }),
   finishDownload: (download) => set((state) => {
     rememberTerminalId(terminalDownloadIds, download.id);
     const remainingDownloads = state.downloads.filter(item => item.id !== download.id);
-    const canShowCompletion = state.mode === 'download' || state.mode === 'expanded-download';
+    const wasCanceled = download.error === 'USER_CANCELED';
+    const canShowCompletion = !wasCanceled && (state.mode === 'download' || state.mode === 'expanded-download');
     return {
       downloads: remainingDownloads,
       completedDownload: canShowCompletion ? download : state.completedDownload,
@@ -340,10 +347,8 @@ export const usePulseStore = create<PulseStore>((set) => {
         mode = state.mode;
       } else if (state.notifications.length > 0) {
         mode = 'notification';
-      } else if (state.media?.playback_status !== 'Closed' && !!state.media?.title) {
-        mode = 'music';
       } else {
-        mode = 'idle';
+        mode = state.media?.playback_status !== 'Closed' && !!state.media?.title ? 'music' : 'idle';
       }
     }
     return { completedDownload: null, mode };

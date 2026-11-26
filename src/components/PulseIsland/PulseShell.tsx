@@ -1,4 +1,4 @@
-import { motion, useAnimationControls } from "framer-motion";
+import { motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import React from "react";
 import { useEffect } from "react";
 
@@ -13,12 +13,15 @@ interface PulseShellProps {
   onMouseLeave?: () => void;
   windowShown: boolean;
   revealToken: number;
+  ambientVisible: boolean;
+  visualizerOnly?: boolean;
   presentationState: 'visible' | 'retracting' | 'retracted' | 'returning';
   onPresentationAnimationComplete: () => void;
 }
 
-export function PulseShell({ children, width, height, borderRadius, onClick, onKeyDown, onMouseEnter, onMouseLeave, windowShown, revealToken, presentationState, onPresentationAnimationComplete }: PulseShellProps) {
+export function PulseShell({ children, width, height, borderRadius, onClick, onKeyDown, onMouseEnter, onMouseLeave, windowShown, revealToken, ambientVisible, visualizerOnly = false, presentationState, onPresentationAnimationComplete }: PulseShellProps) {
   const controls = useAnimationControls();
+  const reduceMotion = useReducedMotion() ?? false;
   const collapsedMask = "inset(0 48% 100% 48% round 50%)";
   const finalRadius = typeof borderRadius === 'number' ? `${borderRadius}px` : borderRadius;
   const isRetracted = presentationState === 'retracting' || presentationState === 'retracted';
@@ -39,7 +42,7 @@ export function PulseShell({ children, width, height, borderRadius, onClick, onK
       : presentationState === 'returning'
         ? [0.88, 1.015, 1]
         : isRetracted ? 0.88 : 1,
-    opacity: isRetracted ? 0.92 : 1,
+    opacity: ambientVisible ? (isRetracted ? 0.92 : 1) : 0,
   };
 
   useEffect(() => {
@@ -50,6 +53,11 @@ export function PulseShell({ children, width, height, borderRadius, onClick, onK
     }
 
     controls.stop();
+    if (reduceMotion) {
+      controls.set({ clipPath: `inset(0 0 0 0 round ${finalRadius})`, scaleY: 1, transformOrigin: 'top center' });
+      return;
+    }
+
     controls.set({ clipPath: collapsedMask, scaleY: 0.04, transformOrigin: 'top center' });
     void controls.start({
       clipPath: [
@@ -65,7 +73,7 @@ export function PulseShell({ children, width, height, borderRadius, onClick, onK
         times: [0, 0.3, 0.82, 1],
       },
     });
-  }, [controls, revealToken, windowShown]);
+  }, [controls, finalRadius, reduceMotion, revealToken, windowShown]);
 
   return (
     <motion.div
@@ -74,30 +82,31 @@ export function PulseShell({ children, width, height, borderRadius, onClick, onK
       animate={shellAnimation}
       onAnimationComplete={onPresentationAnimationComplete}
       transition={{
-        width: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
-        height: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
-        borderRadius: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+        width: { duration: reduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] },
+        height: { duration: reduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] },
+        borderRadius: { duration: reduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] },
         y: {
-          duration: presentationState === 'retracting' ? 0.24 : 0.29,
+          duration: reduceMotion ? 0 : presentationState === 'retracting' ? 0.24 : 0.29,
           ease: presentationState === 'retracting' ? [0.22, 0.88, 0.25, 1] : [0.16, 1, 0.3, 1],
           times: [0, 0.82, 1],
         },
         scaleY: {
-          duration: presentationState === 'retracting' ? 0.24 : 0.29,
+          duration: reduceMotion ? 0 : presentationState === 'retracting' ? 0.24 : 0.29,
           ease: [0.22, 0.88, 0.25, 1],
           times: [0, 0.82, 1],
         },
-        opacity: { duration: 0.16, ease: 'easeOut' },
+        opacity: { duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' },
       }}
       onClick={onClick}
       onKeyDown={onKeyDown}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       className="pointer-events-auto relative overflow-hidden text-white flex flex-col cursor-pointer"
-      role="region"
-      aria-label="Pulse status panel"
-      tabIndex={0}
-      style={{ transformOrigin: 'top center' }}
+      role={visualizerOnly ? 'button' : 'region'}
+      aria-label={visualizerOnly ? 'Now playing visualizer. Activate to open media controls.' : 'Pulse status panel'}
+      aria-hidden={!ambientVisible}
+      tabIndex={ambientVisible ? 0 : -1}
+      style={{ transformOrigin: 'top center', pointerEvents: ambientVisible ? 'auto' : 'none' }}
     >
       <motion.div
         initial={{ clipPath: collapsedMask, scaleY: 0.04, transformOrigin: 'top center' }}
@@ -106,10 +115,10 @@ export function PulseShell({ children, width, height, borderRadius, onClick, onK
         style={{
           transformOrigin: 'top center',
           borderRadius,
-          backgroundColor: 'rgba(18, 18, 20, 0.97)',
-          border: '1px solid rgba(255, 255, 255, 0.06)',
-          backdropFilter: 'blur(4px)',
-          boxShadow: '0 2px 7px rgba(0,0,0,0.16)',
+          backgroundColor: visualizerOnly ? 'transparent' : 'rgba(18, 18, 20, 0.94)',
+          border: visualizerOnly ? '1px solid transparent' : '1px solid rgba(255, 255, 255, 0.06)',
+          backdropFilter: visualizerOnly ? 'none' : 'blur(4px)',
+          boxShadow: visualizerOnly ? 'none' : '0 4px 18px rgba(0,0,0,0.18)',
           transition: 'border-radius 0.24s cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >

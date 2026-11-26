@@ -1,104 +1,135 @@
 import { listen } from '@tauri-apps/api/event';
-import { pulseEventBus } from '../events/bus';
-import { EventType } from '../events/types';
-import { DownloadItem } from '../../store/pulseStore';
-import { useSettingsStore } from '../../settings/store';
+import { pulseEventBus } from '../events/bus.ts';
+import { EventType } from '../events/types.ts';
+import type { DownloadItem } from '../../store/pulseStore.ts';
+import { useSettingsStore } from '../../settings/store.ts';
 
 export interface DownloadEventPayload {
-  eventType: string; // 'started', 'progress', 'completed', 'failed', 'canceled'
+  eventType: string;
   download: DownloadItem;
 }
 
-export class DownloadProvider {
-  private unlistenPromise: Promise<() => void> | null = null;
-  private completedDownloads = new Set<string>();
-  private retryTimer: ReturnType<typeof setTimeout> | null = null;
-  private stopped = false;
+type DownloadListener = (
+  eventName: string,
+  handler: (event: { payload: DownloadEventPayload }) => void,
+) => Promise<() => void>;
 
-  private rememberCompleted(id: string) {
-    this.completedDownloads.delete(id);
-    this.completedDownloads.add(id);
-    if (this.completedDownloads.size > 4096) {
-      this.completedDownloads.delete(this.completedDownloads.values().next().value!);
-    }
+type DownloadLifecycle = {
+  generation: number;
+  terminal: 'complete' | 'interrupted' | null;
+  canResume: boolean;
+  timestamp: number;
+  downloadedBytes: number;
+};
+
+export class DownloadProvider {
+  private readonly subscribe: DownloadListener;
+  private readonly isEnabled: () => boolean;
+
+  constructor(
+    subscribe: DownloadListener = (eventName, handler) => listen<DownloadEventPayload>(eventName, handler),
+    isEnabled: () => boolean = () => useSettingsStore.getState().settings.showDownloads,
+  ) {
+    this.subscribe = subscribe;
+    this.isEnabled = isEnabled;
   }
+
+  private unlistenPromise: Promise<() => void> | null = null;
+  private lifecycle = new Map<string, DownloadLifecycle>();
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopped = true;
+  private runId = 0;
 
   public start() {
     if (this.unlistenPromise) return;
     this.stopped = false;
-    this.unlistenPromise = listen<DownloadEventPayload>('download-event', (event) => {
-      const settings = useSettingsStore.getState().settings;
-      if (!settings.showDownloads) return;
-
-      const payload = event.payload;
-      const { eventType, download } = payload;
-      
-      // If we already finished this download, ignore stray late progress events
-      if (this.completedDownloads.has(download.id)) {
-        return;
-      }
-      
-      let mappedType: EventType = EventType.DOWNLOAD_PROGRESS;
-      let priority: 'NORMAL' | 'HIGH' = 'NORMAL';
-
-      let status = download.status;
-      
-      // Force completion if progress reaches 100% but backend hasn't emitted 'completed' yet
-      const isProgress100 = eventType === 'progress' && download.totalBytes && download.downloadedBytes >= download.totalBytes;
-      const effectiveEventType = isProgress100 ? 'completed' : eventType;
-
-      switch (effectiveEventType) {
-        case 'started': 
-          console.log(`[Download] started id=${download.id}`);
-          mappedType = EventType.DOWNLOAD_STARTED; 
-          status = 'in_progress';
-          break;
-        case 'progress': 
-          console.log(`[Download] progress id=${download.id}`);
-          mappedType = EventType.DOWNLOAD_PROGRESS; 
-          status = 'in_progress';
-          break;
-        case 'completed': 
-          console.log(`[Download] completed id=${download.id}`);
-          mappedType = EventType.DOWNLOAD_COMPLETED; 
-          priority = 'HIGH';
-          status = 'complete';
-          this.rememberCompleted(download.id);
-          break;
-        case 'failed': 
-          mappedType = EventType.DOWNLOAD_FAILED; 
-          priority = 'HIGH';
-          status = 'interrupted';
-          this.rememberCompleted(download.id);
-          break;
-        case 'canceled': 
-          mappedType = EventType.DOWNLOAD_CANCELED; 
-          priority = 'HIGH';
-          status = 'interrupted';
-          this.rememberCompleted(download.id);
-          break;
-      }
-
-      const finalDownload = { ...download, status };
-
-      pulseEventBus.emit({
-        id: `download-${download.id}`,
-        type: mappedType,
-        source: 'DownloadProvider',
-        timestamp: Date.now(),
-        priority,
-        payload: finalDownload
+    const runId = ++this.runId;
+    const listening = this.subscribe('download-event', (event) => this.handleDownload(event.payload))
+      .then((unlisten) => {
+        if (this.stopped || runId !== this.runId) {
+          unlisten();
+          return () => {};
+        }
+        return unlisten;
+      })
+      .catch((error) => {
+        if (runId === this.runId) this.unlistenPromise = null;
+        if (!this.stopped && runId === this.runId) {
+          if (import.meta.env.DEV) console.warn('[Download] listener registration failed; retrying', error);
+          this.retryTimer = setTimeout(() => this.start(), 5000);
+        }
+        return () => {};
       });
-    }).catch((error) => {
-      this.unlistenPromise = null;
-      console.error('[Download] listener failed; retrying in 5 seconds', error);
-      if (!this.stopped) this.retryTimer = setTimeout(() => this.start(), 5000);
-      return () => {};
+    this.unlistenPromise = listening;
+  }
+
+  private handleDownload({ eventType, download }: DownloadEventPayload) {
+    if (this.stopped || !this.isEnabled() || !download?.id) return;
+
+    const previous = this.lifecycle.get(download.id);
+    const timestamp = Number(download.timestamp) || Date.now();
+    const bytes = Math.max(0, Number(download.downloadedBytes) || 0);
+    const state = download.status;
+    const complete = eventType === 'completed' || eventType === 'complete' || state === 'complete';
+    const canceled = eventType === 'canceled' || eventType === 'cancelled'
+      || download.error === 'USER_CANCELED';
+    const interrupted = eventType === 'interrupted' || eventType === 'failed' || state === 'interrupted';
+    const resumed = eventType === 'resumed';
+
+    if (previous) {
+      if (timestamp < previous.timestamp) return;
+      if (!complete && !interrupted && !canceled && bytes < previous.downloadedBytes) return;
+      if (previous.terminal === 'complete' || previous.terminal === 'interrupted' && !previous.canResume) return;
+      if (previous.terminal && !resumed) return;
+    }
+
+    let generation = previous?.generation ?? 0;
+    if (!previous || resumed) generation += 1;
+
+    let mappedType: EventType;
+    let priority: 'NORMAL' | 'HIGH' = 'NORMAL';
+    let status: DownloadItem['status'] = 'in_progress';
+    if (complete) {
+      mappedType = EventType.DOWNLOAD_COMPLETED;
+      priority = 'HIGH';
+      status = 'complete';
+    } else if (canceled) {
+      mappedType = EventType.DOWNLOAD_CANCELED;
+      priority = 'HIGH';
+      status = 'interrupted';
+    } else if (interrupted) {
+      mappedType = EventType.DOWNLOAD_FAILED;
+      priority = 'HIGH';
+      status = 'interrupted';
+    } else if (eventType === 'started' || resumed || !previous) {
+      mappedType = EventType.DOWNLOAD_STARTED;
+    } else {
+      mappedType = EventType.DOWNLOAD_PROGRESS;
+    }
+
+    this.lifecycle.delete(download.id);
+    this.lifecycle.set(download.id, {
+      generation,
+      terminal: complete ? 'complete' : interrupted || canceled ? 'interrupted' : null,
+      canResume: interrupted && !canceled && download.canResume,
+      timestamp,
+      downloadedBytes: bytes,
+    });
+    if (this.lifecycle.size > 4096) this.lifecycle.delete(this.lifecycle.keys().next().value!);
+
+    pulseEventBus.emit({
+      id: `download-${download.id}-${generation}`,
+      type: mappedType,
+      source: 'DownloadProvider',
+      timestamp,
+      priority,
+      payload: { ...download, status },
     });
   }
 
   public async stop() {
     this.stopped = true;
+    this.runId += 1;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     const currentListener = this.unlistenPromise;
