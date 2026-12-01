@@ -625,7 +625,7 @@ mod tests {
                 false,
                 true,
                 true,
-                started + Duration::from_millis(109)
+                started + RETRACTION_DEBOUNCE - Duration::from_millis(1)
             ),
             None
         );
@@ -638,7 +638,7 @@ mod tests {
                 false,
                 true,
                 true,
-                started + Duration::from_millis(110)
+                started + RETRACTION_DEBOUNCE
             ),
             Some(true)
         );
@@ -652,7 +652,7 @@ mod tests {
                 false,
                 false,
                 true,
-                started + Duration::from_millis(120)
+                started + RETRACTION_DEBOUNCE + Duration::from_millis(1)
             ),
             None
         );
@@ -669,7 +669,7 @@ mod tests {
                 false,
                 false,
                 false,
-                started + Duration::from_millis(200)
+                started + RETRACTION_DEBOUNCE + Duration::from_millis(10)
             ),
             None
         );
@@ -682,7 +682,7 @@ mod tests {
                 false,
                 false,
                 false,
-                started + Duration::from_millis(310)
+                started + RETRACTION_DEBOUNCE + Duration::from_millis(10) + RETRACTION_DEBOUNCE
             ),
             Some(false)
         );
