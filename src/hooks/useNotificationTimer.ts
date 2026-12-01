@@ -16,10 +16,7 @@ export function useNotificationTimer() {
     if (!currentNotification || mode === 'expanded-notification') {
       return; // Pause timer if expanded, or if queue is empty
     }
-    console.log('[Timer] Effect running, mode:', mode, 'notification:', currentNotification?.id);
-
     const timer = setTimeout(() => {
-      console.log('[Timer] Firing for:', currentNotification.id);
       const state = usePulseStore.getState();
       if (state.mode !== 'expanded-notification') {
         // Remove from store

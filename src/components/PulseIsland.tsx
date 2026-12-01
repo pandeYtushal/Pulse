@@ -51,6 +51,7 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
   const privacyActive = privacy?.microphone_active || privacy?.camera_active;
   const cameraMicEnabled = useSetting('cameraMicIndicator') ?? true;
   const position = useSetting('position');
+  const privacyIndicatorVisible = Boolean(privacyActive && cameraMicEnabled);
   const horizontalAlignment = position.horizontal === 'left' ? 'justify-start' : position.horizontal === 'right' ? 'justify-end' : 'justify-center';
 
   const privacyTitle = (() => {
@@ -149,7 +150,6 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
         const COLLAPSE_DISTANCE = 100;
 
         if (distance > COLLAPSE_DISTANCE) {
-          console.log("[Pulse Interaction] COLLAPSE");
           const state = usePulseStore.getState();
           if (state.mode === 'expanded-music') {
             state.setMode(state.notifications.length > 0 ? 'notification' : (state.downloads.length > 0 ? 'download' : 'music'));
@@ -177,7 +177,6 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
       if (state.mode === 'settings') state.setMode('idle');
     };
 
-    console.log("[Pulse Interaction] Expanded");
     window.addEventListener('pointermove', handlePointerMove);
     document.addEventListener('pointerleave', handlePointerLeave);
 
@@ -209,6 +208,14 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
     else handleToggleExpand(e);
   };
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setPresentationState('retracting');
+    setTimeout(() => {
+      setPresentationState('returning');
+    }, 2800);
+  };
+
   const currentNotification = notifications[0];
   const showPreview = currentNotification
     ? (showNotificationContent && !sensitiveApps.includes(currentNotification.appName))
@@ -216,7 +223,10 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
 
   const layout = getPresentationLayout(mode, notifications.length, downloads.length);
   const variants = layout.shell;
-  const mainStateVisible = (mode === 'idle' && edgeHovered)
+  const hasMediaToShow = media
+    && media.playback_status !== 'Closed'
+    && (!!media.title || media.playback_status === 'Playing');
+  const mainStateVisible = (mode === 'idle' && (edgeHovered || privacyIndicatorVisible))
     || mode === 'music'
     || mode === 'expanded-music';
 
@@ -264,10 +274,10 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
           onKeyDown={handleShellKeyDown}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
+          onContextMenu={handleContextMenu}
           windowShown={windowShown}
           revealToken={revealToken}
-          ambientVisible={mode !== 'idle' || edgeHovered}
-          visualizerOnly={mode === 'music'}
+          ambientVisible={mode !== 'idle' || edgeHovered || privacyIndicatorVisible}
           presentationState={presentationState}
           onPresentationAnimationComplete={handlePresentationAnimationComplete}
         >
@@ -278,8 +288,8 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
             inert={!mainStateVisible}
             style={{ opacity: mainStateVisible ? 1 : 0 }}
           >
-            {media && media.playback_status !== 'Closed' && media.title ? (
-              <div className="w-full h-full pointer-events-auto" role="region" aria-label={`Now playing: ${media.title}`}>
+            {hasMediaToShow ? (
+              <div className="w-full h-full pointer-events-auto" role="region" aria-label={`Now playing: ${media.title || 'Media playing'}`}>
                 <MusicContent media={media} mode={mode} isHovered={isHovered} />
               </div>
             ) : (

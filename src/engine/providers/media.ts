@@ -22,7 +22,7 @@ export class MediaProvider {
         eventType = EventType.MEDIA_PLAYING;
       } else if (media.playback_status === 'Paused' && this.lastState !== 'Paused') {
         eventType = EventType.MEDIA_PAUSED;
-      } else if ((media.playback_status === 'Closed' || media.playback_status === 'Stopped' || !media.title) &&
+      } else if ((media.playback_status === 'Closed' || media.playback_status === 'Stopped') &&
         (this.lastState !== media.playback_status || !!this.lastTitle)) {
         eventType = EventType.MEDIA_STOPPED;
       } else if (media.title !== this.lastTitle) {

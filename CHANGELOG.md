@@ -2,6 +2,20 @@
 
 Changes for each release will be documented here. Version 1.0.0 was published with application metadata 0.1.0; version 1.0.1 corrected the version mismatch.
 
+## [1.0.4] - 2026-12-01
+
+### Fixed
+
+- Kept a playing Windows media session visible while its track metadata is still loading.
+- Showed the enabled camera and microphone activity indicator while Pulse is otherwise idle.
+- Pointed the website download buttons at the stable installer asset published by the release workflow.
+
+### Improved
+
+- Refined media, settings, and presentation transitions.
+- Made the website responsive across phone, tablet, and desktop layouts, with a mobile navigation menu and SmartScreen guidance.
+- Declared the Tailwind, Autoprefixer, and PostCSS build dependencies so clean installs can build the frontend.
+
 ## [1.0.1] - 2026-10-02
 
 ### Fixed

@@ -30,7 +30,7 @@ class PresentationManager {
       if (current.notifications.length > 0) current.setMode('notification');
       else if (current.hardwareAlert) current.setMode('hardware-alert');
       else if (current.completedDownload || current.downloads.length > 0) current.setMode('download');
-      else if (current.media?.playback_status !== 'Closed' && !!current.media?.title) current.setMode('music');
+      else if (current.media?.playback_status === 'Playing' || (current.media?.playback_status !== 'Closed' && !!current.media?.title)) current.setMode('music');
       else current.setMode('idle');
     }
   }
@@ -47,7 +47,7 @@ class PresentationManager {
     if (store.notifications.length) return 'notification';
     if (store.hardwareAlert) return 'hardware-alert';
     if (store.completedDownload || store.downloads.length) return 'download';
-    if (store.media?.playback_status !== 'Closed' && store.media?.title) return 'music';
+    if (store.media?.playback_status === 'Playing' || (store.media?.playback_status !== 'Closed' && !!store.media?.title)) return 'music';
     return 'idle';
   }
 
@@ -152,11 +152,6 @@ class PresentationManager {
     this.updateBackgroundState(activity);
 
     // Then decide if we need to switch the visual mode
-    console.log(`[PRESENTATION]
-underlying=${store.media?.title ? 'music' : (store.downloads.length ? 'download' : 'idle')}
-temporary=${store.mode}
-notificationId=${store.notifications[0]?.id || 'none'}`);
-
     if (activity.type === ActivityType.POWER && activity.state === ActivityState.ACTIVE) {
       store.setMode('hardware-alert');
     } else if (activity.type === ActivityType.NOTIFICATION && activity.state === ActivityState.PENDING) {

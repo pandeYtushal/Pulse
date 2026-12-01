@@ -29,7 +29,6 @@ export class EngineOrchestrator {
     this.transition = (async () => {
       while (this.running !== this.requested) {
         if (this.requested) {
-          console.log('[Engine] Starting Pulse providers...');
           activityEngine.start();
           powerProvider.start();
           mediaProvider.start();

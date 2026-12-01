@@ -43,7 +43,7 @@ export function DownloadContent({ downloads, mode }: DownloadContentProps) {
       );
       if (activeDownload.status === 'interrupted') return <XCircle className="w-5 h-5 text-rose-400" />;
       if (activeDownload.paused) return <PauseCircle className="w-5 h-5 text-amber-400" />;
-      return <Download className="w-4 h-4 text-indigo-400" />;
+      return <Download className="w-4 h-4 text-[#ef665d]" />;
     };
 
     const progress = activeDownload.totalBytes 
@@ -74,14 +74,14 @@ export function DownloadContent({ downloads, mode }: DownloadContentProps) {
               <div className="mt-1 w-full h-[2px] rounded-full bg-white/10 overflow-hidden" aria-label={progress === null ? 'Download in progress' : `${progress}% downloaded`}>
                 {progress === null ? (
                   <motion.div
-                    className="h-full w-1/3 rounded-full bg-indigo-400"
+                    className="h-full w-1/3 rounded-full bg-[#e55249]"
                     initial={{ x: '-100%' }}
                     animate={reduceMotion ? { x: 0 } : { x: ['0%', '200%'] }}
                     transition={reduceMotion ? { duration: 0 } : { duration: 1.8, ease: 'easeInOut', repeat: Infinity }}
                   />
                 ) : (
                   <motion.div
-                    className="h-full rounded-full bg-indigo-400"
+                    className="h-full rounded-full bg-[#e55249]"
                     initial={false}
                     animate={{ width: `${Math.min(Math.max(progress, 0), 100)}%` }}
                     transition={{ duration: reduceMotion ? 0 : 0.65, ease: 'easeOut' }}
@@ -105,7 +105,7 @@ export function DownloadContent({ downloads, mode }: DownloadContentProps) {
   return (
     <div className="flex flex-col w-full h-full p-4 overflow-hidden">
       <div className="flex items-center gap-2 mb-4">
-        <Download className="w-5 h-5 text-indigo-400" />
+        <Download className="w-5 h-5 text-[#ef665d]" />
         <h3 className="text-sm font-semibold text-white">Downloads</h3>
       </div>
       
@@ -140,7 +140,7 @@ export function DownloadContent({ downloads, mode }: DownloadContentProps) {
               {download.status === 'in_progress' && (
                 <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
                   <motion.div 
-                    className="h-full bg-indigo-500 rounded-full"
+                    className="h-full bg-[#e55249] rounded-full"
                     initial={{ width: 0 }}
                     animate={{ width: `${progressPercent}%` }}
                     transition={{ ease: "easeOut", duration: 0.3 }}

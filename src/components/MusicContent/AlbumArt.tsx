@@ -9,12 +9,12 @@ interface AlbumArtProps {
 }
 
 export function AlbumArt({ src, size, expanded = false }: AlbumArtProps) {
-  const borderRadius = expanded ? 12 : 8;
+  const borderRadius = expanded ? 12 : 6;
 
   return (
     <motion.div
       layout
-      className="relative flex-shrink-0 flex items-center justify-center bg-white/5 overflow-hidden shadow-md"
+      className="relative flex-shrink-0 flex items-center justify-center bg-white/10 border border-white/10 overflow-hidden shadow-sm"
       animate={{
         width: size,
         height: size,
@@ -34,7 +34,7 @@ export function AlbumArt({ src, size, expanded = false }: AlbumArtProps) {
           {src ? (
             <img src={src} className="w-full h-full object-cover" alt="Album Art" />
           ) : (
-            <Music size={size * 0.5} className="text-white/40" />
+            <Music size={Math.max(10, size * 0.45)} className="text-white/60" />
           )}
         </motion.div>
       </AnimatePresence>

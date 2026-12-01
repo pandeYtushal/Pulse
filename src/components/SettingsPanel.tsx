@@ -61,20 +61,31 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
     setConfirmReset(false);
   };
 
-  const pages: { id: Page; label: string; icon: typeof Settings }[] = [
-    { id: 'general', label: 'General', icon: Settings },
-    { id: 'appearance', label: 'Appearance', icon: Monitor },
-    { id: 'activity', label: 'Activity', icon: Cable },
-    { id: 'privacy', label: 'Privacy', icon: Shield },
+  const pages: { id: Page; label: string; description: string; icon: typeof Settings }[] = [
+    { id: 'general', label: 'General', description: 'Startup, shortcuts and defaults', icon: Settings },
+    { id: 'appearance', label: 'Appearance', description: 'Choose where Pulse sits on your display', icon: Monitor },
+    { id: 'activity', label: 'Activity', description: 'Choose which Windows events Pulse shows', icon: Cable },
+    { id: 'privacy', label: 'Privacy', description: 'Notifications and local data', icon: Shield },
   ];
+  const activePage = pages.find(item => item.id === page)!;
 
   return <div className="settings-panel" onClick={(event) => event.stopPropagation()}>
-    <header className="settings-header"><div><div className="settings-title">Settings</div><div className="settings-caption">Pulse preferences</div></div>
-      <button className="settings-close" aria-label="Close settings" onClick={onClose}><X size={15} /></button></header>
-    <nav className="settings-nav" aria-label="Settings pages">
-      {pages.map(({ id, label, icon: Icon }) => <button key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}><Icon size={14} />{label}</button>)}
-    </nav>
-    <div className="settings-content">
+    <aside className="settings-sidebar">
+      <div className="settings-brand">
+        <span className="settings-brand-mark" aria-hidden="true">P</span>
+        <span><strong>Pulse</strong><small>CONTROL CENTER</small></span>
+      </div>
+      <nav className="settings-nav" aria-label="Settings pages">
+        {pages.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}><Icon size={16} />{label}</button>)}
+      </nav>
+      <div className="settings-sidebar-footer"><span className="settings-status-dot" />Pulse is running</div>
+    </aside>
+    <main className="settings-main">
+      <header className="settings-header">
+        <div><h1 className="settings-title">{activePage.label}</h1><p className="settings-caption">{activePage.description}</p></div>
+        <button type="button" className="settings-close" aria-label="Close settings" onClick={onClose}><X size={16} /></button>
+      </header>
+      <div className="settings-content">
       {page === 'general' && <>
         <Group title="Startup"><Toggle label="Start Pulse with Windows" description="Open Pulse in the background after you sign in." checked={settings.startWithWindows} onChange={setStartup} /></Group>
         <Group title="Shortcut"><div className="settings-row"><div><div className="settings-label">Toggle Pulse</div><div className="settings-description">Show or hide the Pulse surface</div></div><kbd>Ctrl&nbsp; + &nbsp;Alt&nbsp; + &nbsp;P</kbd></div></Group>
@@ -124,7 +135,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <Group title="Indicators"><Toggle label="Camera and microphone indicator" description="Show a dot when Windows reports either device is in use." checked={settings.cameraMicIndicator} onChange={(v) => set('cameraMicIndicator', v)} /></Group>
         <p className="settings-note"><Bell size={13} /> Notification history stays on this PC and is off until you enable it.</p>
       </>}
-    </div>
+      </div>
+    </main>
     {confirmReset && <div className="settings-confirm" role="alertdialog" aria-modal="true" aria-label="Reset settings"><div className="settings-confirm-box"><strong>Reset Pulse settings?</strong><p>This restores default preferences. Onboarding will stay complete.</p><div><button onClick={() => setConfirmReset(false)}>Cancel</button><button className="danger" onClick={reset}>Reset settings</button></div></div></div>}
   </div>;
 }

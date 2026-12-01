@@ -123,11 +123,11 @@ export function NotificationContent({ notifications, mode, showPreview, onClear 
         size={32} 
       />
       <div className="flex flex-col justify-center flex-1 min-w-0">
-        <span className="text-[11.5px] font-medium text-[rgba(255,255,255,0.55)] uppercase tracking-wide leading-tight mb-[2px]">
+        <span className="text-[11px] font-semibold text-[rgba(244,179,173,0.78)] uppercase tracking-[0.12em] leading-tight mb-[3px]">
           {current.appName}
         </span>
         <motion.div layout className="flex items-center gap-1.5">
-          <span className="text-[13.5px] font-medium text-[rgba(255,255,255,0.95)] truncate leading-tight">
+          <span className="text-[14px] font-medium text-[rgba(255,255,255,0.96)] truncate leading-tight">
             {current.title}{hasPreviewBody ? ` · ${current.body}` : ''}
           </span>
         </motion.div>

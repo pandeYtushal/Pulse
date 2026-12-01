@@ -11,11 +11,13 @@
   const {
     WINDOWS_DOWNLOAD_URL = null,
     WINDOWS_RELEASE_AVAILABLE = false,
+    GITHUB_RELEASES_URL = null,
     GITHUB_URL = null,
   } = window.PULSE_SITE_URLS || {};
 
   const destinations = {
     download: WINDOWS_DOWNLOAD_URL,
+    release: GITHUB_RELEASES_URL,
     github: GITHUB_URL,
   };
 
@@ -34,6 +36,41 @@
       link.classList.add('is-disabled');
       link.addEventListener('click', (event) => event.preventDefault());
     }
+  }
+
+  // Compact navigation remains usable on touch screens and narrow windows.
+  const menuToggle = document.querySelector('.menu-toggle');
+  const siteNavigation = document.getElementById('site-navigation');
+  if (menuToggle && siteNavigation) {
+    const menuIconPath = menuToggle.querySelector('.menu-icon path');
+    const setMenuOpen = (open) => {
+      menuToggle.setAttribute('aria-expanded', String(open));
+      menuToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+      siteNavigation.classList.toggle('is-open', open);
+      if (menuIconPath) menuIconPath.setAttribute('d', open ? 'm6 6 12 12M18 6 6 18' : 'M4 7h16M4 12h16M4 17h16');
+    };
+
+    menuToggle.addEventListener('click', () => {
+      setMenuOpen(menuToggle.getAttribute('aria-expanded') !== 'true');
+    });
+    siteNavigation.addEventListener('click', (event) => {
+      if (event.target instanceof Element && event.target.closest('a')) {
+        setMenuOpen(false);
+        menuToggle.focus({ preventScroll: true });
+      }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && menuToggle.getAttribute('aria-expanded') === 'true') {
+        setMenuOpen(false);
+        menuToggle.focus({ preventScroll: true });
+      }
+    });
+    document.addEventListener('click', (event) => {
+      if (event.target instanceof Node && !menuToggle.contains(event.target) && !siteNavigation.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    });
+    window.matchMedia('(min-width: 769px)').addEventListener('change', () => setMenuOpen(false));
   }
 
   const repoStatus = document.getElementById('repository-status');
@@ -103,6 +140,37 @@
       setSimMode(tab.dataset.simMode);
     });
   });
+
+  const prevBtn = document.getElementById('sim-prev-track');
+  const nextBtn = document.getElementById('sim-next-track');
+  const trackTitleEl = document.querySelector('.island-track-title');
+  const trackArtistEl = document.querySelector('.island-track-artist');
+
+  const tracks = [
+    { title: 'Stargazing', artist: 'Travis Scott · Spotify' },
+    { title: 'Midnight City', artist: 'M83 · Apple Music' },
+    { title: 'After Hours', artist: 'The Weeknd · YouTube Music' },
+  ];
+  let currentTrackIdx = 0;
+
+  const switchTrack = (dir) => {
+    currentTrackIdx = (currentTrackIdx + dir + tracks.length) % tracks.length;
+    if (trackTitleEl) trackTitleEl.textContent = tracks[currentTrackIdx].title;
+    if (trackArtistEl) trackArtistEl.textContent = tracks[currentTrackIdx].artist;
+  };
+
+  if (prevBtn) {
+    prevBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      switchTrack(-1);
+    });
+  }
+  if (nextBtn) {
+    nextBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      switchTrack(1);
+    });
+  }
 
   if (playPauseBtn) {
     playPauseBtn.addEventListener('click', (e) => {

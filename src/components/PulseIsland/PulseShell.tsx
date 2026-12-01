@@ -11,15 +11,15 @@ interface PulseShellProps {
   onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   windowShown: boolean;
   revealToken: number;
   ambientVisible: boolean;
-  visualizerOnly?: boolean;
   presentationState: 'visible' | 'retracting' | 'retracted' | 'returning';
   onPresentationAnimationComplete: () => void;
 }
 
-export function PulseShell({ children, width, height, borderRadius, onClick, onKeyDown, onMouseEnter, onMouseLeave, windowShown, revealToken, ambientVisible, visualizerOnly = false, presentationState, onPresentationAnimationComplete }: PulseShellProps) {
+export function PulseShell({ children, width, height, borderRadius, onClick, onKeyDown, onMouseEnter, onMouseLeave, onContextMenu, windowShown, revealToken, ambientVisible, presentationState, onPresentationAnimationComplete }: PulseShellProps) {
   const controls = useAnimationControls();
   const reduceMotion = useReducedMotion() ?? false;
   const collapsedMask = "inset(0 48% 100% 48% round 50%)";
@@ -101,24 +101,25 @@ export function PulseShell({ children, width, height, borderRadius, onClick, onK
       onKeyDown={onKeyDown}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
+      onContextMenu={onContextMenu}
       className="pointer-events-auto relative overflow-hidden text-white flex flex-col cursor-pointer"
-      role={visualizerOnly ? 'button' : 'region'}
-      aria-label={visualizerOnly ? 'Now playing visualizer. Activate to open media controls.' : 'Pulse status panel'}
+      role="region"
+      aria-label="Pulse status panel"
       aria-hidden={!ambientVisible}
       tabIndex={ambientVisible ? 0 : -1}
-      style={{ transformOrigin: 'top center', pointerEvents: ambientVisible ? 'auto' : 'none' }}
+      style={{ transformOrigin: 'top center', pointerEvents: ambientVisible && !isRetracted ? 'auto' : 'none' }}
     >
       <motion.div
         initial={{ clipPath: collapsedMask, scaleY: 0.04, transformOrigin: 'top center' }}
         animate={controls}
-        className="absolute inset-0 box-border h-full w-full"
+        className="absolute inset-0 box-border h-full w-full overflow-hidden"
         style={{
           transformOrigin: 'top center',
           borderRadius,
-          backgroundColor: visualizerOnly ? 'transparent' : 'rgba(18, 18, 20, 0.94)',
-          border: visualizerOnly ? '1px solid transparent' : '1px solid rgba(255, 255, 255, 0.06)',
-          backdropFilter: visualizerOnly ? 'none' : 'blur(4px)',
-          boxShadow: visualizerOnly ? 'none' : '0 4px 18px rgba(0,0,0,0.18)',
+          backgroundColor: 'rgba(20, 19, 20, 0.97)',
+          border: '1px solid rgba(255, 255, 255, 0.09)',
+          backdropFilter: 'blur(20px) saturate(125%)',
+          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 12px 34px rgba(0, 0, 0, 0.32)',
           transition: 'border-radius 0.24s cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >

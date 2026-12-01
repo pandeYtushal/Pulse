@@ -157,6 +157,15 @@ test('presentation layouts keep visual bounds and click regions synchronized', (
   assert.deepEqual([idle.hitRegion.width, idle.hitRegion.height], [idle.shell.width, idle.shell.height]);
   assert.equal(idle.retractionEnabled, false);
 
+  const music = getPresentationLayout('music');
+  assert.deepEqual(music.shell, { width: 268, height: 38, borderRadius: '0 0 19px 19px' });
+  assert.deepEqual([music.hitRegion.width, music.hitRegion.height], [music.shell.width, music.shell.height]);
+  assert.equal(music.hitRegion.pointerWidth, 18);
+  assert.equal(music.hitRegion.pointerHeight, 20);
+  assert.equal(music.hitRegion.pointerOffsetX, 125);
+  assert.equal(music.hitRegion.pointerOffsetY, 8);
+  assert.equal(music.retractionEnabled, true);
+
   const expandedNotifications = getPresentationLayout('expanded-notification', 4);
   assert.deepEqual(expandedNotifications.shell, { width: 360, height: 320, borderRadius: 24 });
   assert.deepEqual(

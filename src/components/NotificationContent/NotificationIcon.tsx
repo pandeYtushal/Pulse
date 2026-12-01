@@ -26,7 +26,7 @@ export function NotificationIcon({ appName, icon, count, size = 32 }: Notificati
     >
       <motion.div
         layout
-        className="absolute inset-0 flex items-center justify-center bg-blue-500 overflow-hidden shadow-inner border border-white/10"
+        className="absolute inset-0 flex items-center justify-center bg-[#a83a34] overflow-hidden shadow-inner border border-white/10"
         animate={{
           borderRadius: size > 32 ? 12 : 999, // circle when small, rounded rect when large
         }}

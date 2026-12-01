@@ -22,15 +22,15 @@ export function TrackInfo({ title, artist, expanded = false }: TrackInfoProps) {
           <motion.span
             layout
             className="font-medium text-[rgba(255,255,255,0.95)] truncate block leading-tight"
-            animate={{ fontSize: expanded ? "15px" : "13.5px" }}
+            animate={{ fontSize: expanded ? "18px" : "12.5px" }}
             transition={pulseMotion.spring}
           >
             {title || "Unknown Title"}
           </motion.span>
           <motion.span
             layout
-            className="text-[rgba(255,255,255,0.55)] truncate block leading-tight mt-[2px]"
-            animate={{ fontSize: expanded ? "12px" : "11.5px" }}
+            className="text-[rgba(255,255,255,0.45)] truncate block leading-tight mt-[1px]"
+            animate={{ fontSize: expanded ? "13px" : "10.5px" }}
             transition={pulseMotion.spring}
           >
             {artist || "Unknown Artist"}

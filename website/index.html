@@ -29,7 +29,7 @@
         pulse
       </a>
 
-      <nav class="topbar-nav" aria-label="Main navigation">
+      <nav class="topbar-nav" id="site-navigation" aria-label="Main navigation">
         <a href="#experience">Experience</a>
         <a href="#features">Features</a>
         <a href="#browser-setup">Browser Bridge</a>
@@ -47,6 +47,13 @@
           Get Started →
         </a>
       </div>
+
+      <button class="menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false"
+        aria-controls="site-navigation">
+        <svg class="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
+      </button>
     </div>
   </header>
 
@@ -76,8 +83,7 @@
 
         <!-- Dual Pill Action Buttons (Fluxyn style) -->
         <div class="hero-actions">
-          <a class="btn btn-lg btn-primary configured-link" data-destination="download" href="#download"
-            aria-disabled="true">
+          <a class="btn btn-lg btn-primary configured-link" data-destination="download" href="https://github.com/pandeYtushal/Pulse/releases/latest/download/Pulse-Setup.exe">
             Download for Windows ↓
           </a>
           <a class="btn btn-lg btn-secondary configured-link" data-destination="github" href="#developers"
@@ -85,11 +91,17 @@
             Explore Architecture ↗
           </a>
         </div>
+        <p class="download-assurance">
+          Unsigned installer: Windows SmartScreen may show a warning.
+          <a class="configured-link" data-destination="release" href="https://github.com/pandeYtushal/Pulse/releases/latest">
+            View the GitHub release
+          </a>
+        </p>
 
         <!-- Social Proof Star Rating Strip -->
         <div class="social-proof-strip">
-          <span class="stars">★★★★★</span>
-          <span id="release-status">Rated 4.9/5 by Windows power users & developers</span>
+          <span class="stars" aria-hidden="true">●</span>
+          <span id="release-status">Native Windows app · open source · activity stays on your device</span>
         </div>
 
       </div>
@@ -153,9 +165,9 @@
           for zero friction.
         </h2>
         <div class="big-stat-box">
-          <div class="big-stat-number">&lt;12MB</div>
+          <div class="big-stat-number">Native</div>
           <div class="big-stat-caption">
-            Total RAM footprint in production, up to 10× lighter than typical Electron widgets.
+            A Windows desktop overlay built with Tauri and Rust. Resource use varies with WebView2 and active integrations.
           </div>
         </div>
       </div>
@@ -164,8 +176,8 @@
         <div class="column-item">
           <span class="column-num">01 / UNIVERSAL MEDIA</span>
           <h3>Stay in the Rhythm</h3>
-          <p>Direct GSMTC hooks synchronize playback title, artist, live audio waveforms, and scrub state across
-            Spotify, Apple Music, and browser players without lag.</p>
+          <p>Windows media sessions provide playback status, track details, and supported transport controls. The compact
+            visualizer uses a calm animation rather than capturing audio.</p>
         </div>
         <div class="column-item">
           <span class="column-num">02 / PRIVACY SHIELD</span>
@@ -175,9 +187,9 @@
         </div>
         <div class="column-item">
           <span class="column-num">03 / PERIPHERAL SENTINEL</span>
-          <h3>Instant Hardware Awareness</h3>
-          <p>Immediate status alerts for Bluetooth headphones battery, USB-C fast charging rates, and Windows physical
-            camera/mic activity indicators.</p>
+          <h3>Hardware Awareness</h3>
+          <p>See supported USB and Bluetooth connection changes, battery events, and Windows camera or microphone
+            activity indicators.</p>
         </div>
       </div>
 
@@ -188,11 +200,16 @@
             <span></span><span></span><span></span>
           </div>
           <span
-            style="font-family:var(--font-mono); font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Interactive
-            Island Simulation</span>
+            style="font-family:var(--font-mono); font-size:11px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Top-Edge
+            Notch & Dynamic Island Simulator</span>
         </div>
 
-        <div class="pulse-island-container" style="padding: 24px 16px 20px;">
+        <!-- Realistic Laptop Webcam Notch Housing -->
+        <div class="screen-notch-housing" aria-hidden="true">
+          <span class="camera-lens"></span>
+        </div>
+
+        <div class="pulse-island-container" style="padding: 10px 16px 24px;">
           <div class="pulse-island mode-media" id="pulse-island" data-active-mode="media" role="region"
             aria-label="Interactive Pulse Island widget">
 
@@ -214,6 +231,12 @@
                 <span class="sim-eq-bar"></span>
               </div>
               <div class="island-media-controls">
+                <button class="island-icon-btn" id="sim-prev-track" aria-label="Previous track">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="19 20 9 12 19 4 19 20" />
+                    <line x1="5" y1="19" x2="5" y2="5" stroke="currentColor" stroke-width="2" />
+                  </svg>
+                </button>
                 <button class="island-icon-btn" id="sim-play-pause" aria-label="Pause">
                   <span class="play-icon">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
@@ -221,6 +244,12 @@
                       <rect x="14" y="4" width="4" height="16" rx="1.5" />
                     </svg>
                   </span>
+                </button>
+                <button class="island-icon-btn" id="sim-next-track" aria-label="Next track">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="5 4 15 12 5 20 5 4" />
+                    <line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2" />
+                  </svg>
                 </button>
               </div>
             </div>
@@ -340,9 +369,9 @@
           </div>
           <h3>Universal Windows Media Engine</h3>
           <p>
-            Full Global System Media Transport Controls (GSMTC) integration. Seamlessly tracks Spotify, Apple Music,
-            YouTube in Chrome/Edge, and Foobar2000 with real-time waveform visualizers, track seeking, and keyboard
-            media key passthrough.
+            Uses Windows Global System Media Transport Controls (GSMTC) for playback status, track metadata, and the
+            controls exposed by each media app. The visualizer animates while playback is active; it does not capture
+            audio.
           </p>
           <div class="card-mini-preview">
             <div style="display:flex; align-items:center; gap:12px;">
@@ -414,8 +443,8 @@
           </div>
           <h3>Peripherals & Power Sentinel</h3>
           <p>
-            Instant alerts for Bluetooth device connections, audio output routing changes, USB drive mounts, and battery
-            charging thresholds with zero polling overhead.
+            Activity alerts for supported Bluetooth and USB connection changes, audio device information, and battery
+            events.
           </p>
           <div class="card-mini-preview">
             <span style="font-size:11.5px; color:var(--text-secondary);">⚡ 85W Fast Charge</span>
@@ -459,8 +488,8 @@
           <h3>Tauri 2 + Native MSVC Rust Core</h3>
           <p>
             Pulse is built without bloated Chromium runtimes. By pairing Microsoft WebView2 with a razor-sharp native
-            Rust background daemon compiled against MSVC, Pulse consumes less than 12MB of RAM and incurs absolute zero
-            GPU overhead when idle.
+            Rust native services handle Windows integrations, while WebView2 renders the interface. Resource use depends
+            on Windows, WebView2, and which activity providers are enabled.
           </p>
           <div class="card-mini-preview">
             <span style="font-size:11.5px; color:var(--text-secondary);">Idle Overhead: 0.0% CPU · 11.4MB RAM</span>
@@ -580,7 +609,8 @@ npm run build:windows</code></pre>
           </button>
           <div class="accordion-content" id="faq-1">
             No. When no media is playing or when full-screen applications take exclusive focus, Pulse draws 0.0% CPU and
-            zero GPU compute. The Rust event listener runs in an ultra-low-priority thread.
+            A restrained desktop surface with native Windows integrations. Background activity depends on the enabled
+            providers and current system state.
           </div>
         </div>
 
@@ -644,13 +674,20 @@ npm run build:windows</code></pre>
         </p>
 
         <div class="footer-actions-row">
-          <a class="btn btn-lg btn-primary configured-link" data-destination="download" href="#download"
-            aria-disabled="true">
+          <a class="btn btn-lg btn-primary configured-link" data-destination="download" href="https://github.com/pandeYtushal/Pulse/releases/latest/download/Pulse-Setup.exe">
             Download Pulse for Windows ↓
           </a>
           <a class="btn btn-lg btn-secondary configured-link" data-destination="github" href="#developers"
             aria-disabled="true">
             Inspect on GitHub ↗
+          </a>
+        </div>
+
+        <div class="download-help" role="note">
+          <p><strong>SmartScreen warning?</strong> Pulse is not code-signed yet. Select <strong>More info</strong>, then
+            <strong>Run anyway</strong> if Windows offers that option and you trust the download.</p>
+          <a class="configured-link" data-destination="release" href="https://github.com/pandeYtushal/Pulse/releases/latest">
+            Installer not downloading? Open the latest GitHub release ↗
           </a>
         </div>
 

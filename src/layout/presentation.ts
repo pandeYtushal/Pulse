@@ -1,7 +1,7 @@
 export interface PresentationDimensions {
   width: number;
   height: number;
-  borderRadius: number;
+  borderRadius: number | string;
 }
 
 export interface PresentationLayout {
@@ -43,16 +43,14 @@ export function getPresentationLayout(
       shell = { width: 300, height: 104, borderRadius: 24 };
       break;
     case 'settings':
-      shell = { width: 360, height: 440, borderRadius: 22 };
+      shell = { width: 660, height: 500, borderRadius: 20 };
       break;
     case 'idle':
       // The shell is a small top-edge reveal target and is hidden until hover.
       shell = { width: 136, height: 32, borderRadius: 16 };
       break;
     case 'music':
-      // A wide visualizer sits at the top center while native hit testing keeps
-      // most of its span click-through for tabs and other desktop targets.
-      shell = { width: 252, height: 38, borderRadius: 19 };
+      shell = { width: 268, height: 38, borderRadius: '0 0 19px 19px' };
       break;
     case 'notification':
       shell = { width: 350, height: 54, borderRadius: 27 };
@@ -81,12 +79,10 @@ export function getPresentationLayout(
       ? {
           width: shell.width,
           height: shell.height,
-          // The narrow center cluster is the activation target; transparent
-          // ends of the line remain click-through for browser tabs underneath.
-          pointerWidth: 44,
-          pointerHeight: 30,
-          pointerOffsetX: (shell.width - 44) / 2,
-          pointerOffsetY: (shell.height - 30) / 2,
+          pointerWidth: 18,
+          pointerHeight: 20,
+          pointerOffsetX: (shell.width - 18) / 2,
+          pointerOffsetY: 8,
         }
       : {
           width: shell.width,
@@ -96,7 +92,8 @@ export function getPresentationLayout(
           pointerOffsetX: 0,
           pointerOffsetY: 0,
         },
-    // Keep visible activities steady as the pointer passes nearby.
-    retractionEnabled: false,
+    // Let the passive music notch tuck away while the pointer is working in
+    // the nearby browser chrome, then return after the pointer leaves.
+    retractionEnabled: mode === 'music',
   };
 }

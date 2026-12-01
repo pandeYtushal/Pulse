@@ -50,12 +50,12 @@ export function Progress({ media }: ProgressProps) {
         onMouseLeave={() => setIsHovered(false)}
       >
         <motion.div
-          className="absolute left-0 h-full bg-white rounded-full"
+          className="absolute left-0 h-full bg-[#e55249] rounded-full"
           animate={{ width: `${progressPercent}%` }}
           transition={{ duration: 0.1, ease: "linear" }}
         />
         <motion.div
-          className="absolute w-2 h-2 bg-white rounded-full shadow-sm"
+          className="absolute w-2 h-2 bg-[#f3b0aa] rounded-full shadow-sm"
           animate={{ 
             left: `calc(${progressPercent}% - 4px)`,
             scale: isHovered ? 1.5 : 1

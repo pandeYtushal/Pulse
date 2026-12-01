@@ -2,7 +2,7 @@
   "name": "pulse",
   "description": "A quiet system layer for Windows, bringing media, notifications, and system activity into one compact surface.",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.0.4",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -28,6 +28,9 @@
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "autoprefixer": "^10.4.23",
+    "postcss": "^8.5.28",
+    "tailwindcss": "^3.4.19",
     "typescript": "~6.0.3",
     "vite": "^8.0.16"
   }

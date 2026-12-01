@@ -31,15 +31,8 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
     unavailable: 'Status unavailable',
   }[playbackPhase];
 
-  // Passive playback is represented by the waveform alone. The island itself
-  // handles pointer and keyboard activation to reveal the existing full view.
-  if (mode === "music") {
-    return (
-      <div className="flex h-full w-full items-center justify-center" aria-hidden="true">
-        <MiniVisualizer playbackStatus={media.playback_status} wide />
-      </div>
-    );
-  }
+  // MusicContent renders the compact pill while resting and expands to the
+  // complete playback center when opened.
 
   const privacyTitle = (() => {
     if (!privacyActive) return '';
@@ -53,8 +46,7 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
   const handlePlayPause = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      const result = await invoke("media_toggle");
-      console.log("[Pulse Media] Toggle result:", result);
+      await invoke("media_toggle");
     } catch (err) {
       console.error("[Pulse Media] Toggle failed:", err);
     }
@@ -78,12 +70,12 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
         flexDirection: isExpanded ? "column" : "row",
         alignItems: isExpanded ? "center" : "center",
         justifyContent: isExpanded ? "flex-start" : "space-between",
-        padding: isExpanded ? "16px" : "0 14px 0 10px",
-        gap: isExpanded ? "10px" : "10px",
+        padding: isExpanded ? "16px" : "0 10px 0 8px",
+        gap: isExpanded ? "10px" : "8px",
       }}
       transition={pulseMotion.spring}
     >
-      <motion.div layout className="flex items-center gap-[10px] w-full flex-1 min-w-0" style={{ justifyContent: isExpanded ? "center" : "flex-start" }}>
+      <motion.div layout className="flex items-center gap-[8px] w-full flex-1 min-w-0" style={{ justifyContent: isExpanded ? "center" : "flex-start" }}>
         {isExpanded && (
           <motion.button
             type="button"
@@ -95,56 +87,18 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
             <Settings size={15} aria-hidden="true" />
           </motion.button>
         )}
-        <AlbumArt src={media.album_art} size={isExpanded ? 56 : 32} expanded={isExpanded} />
+        <AlbumArt src={media.album_art} size={isExpanded ? 56 : 22} expanded={isExpanded} />
 
         {!isExpanded && (
-          <AnimatePresence mode="sync" initial={false}>
-            {!isHovered ? (
-              <motion.div key="track-info" initial={{ opacity: 0, x: 2 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -2 }} transition={{ duration: 0.18 }} layout className="flex-1 min-w-0 flex items-center h-full">
-                <TrackInfo title={media.title || ""} artist={media.artist || ""} expanded={false} />
-              </motion.div>
-            ) : (
-              <motion.div key="hover-controls" initial={{ opacity: 0, x: 3 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -3 }} transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }} layout className="flex flex-1 min-w-0 items-center justify-center gap-2 h-full">
-                <motion.button
-                  type="button"
-                  aria-label="Previous track"
-                  disabled={!media.can_skip_previous}
-                  onClick={handlePrev}
-                  className={`flex items-center justify-center w-7 h-8 rounded transition-colors disabled:cursor-not-allowed ${media.can_skip_previous ? 'text-white/65 hover:text-white hover:bg-white/10' : 'text-white/25'}`}
-                >
-                  <SkipBack size={15} aria-hidden="true" />
-                </motion.button>
-                <motion.button
-                  type="button"
-                  aria-label={media.playback_status === "Playing" ? "Pause playback" : "Start playback"}
-                  aria-pressed={media.playback_status === "Playing"}
-                  onClick={handlePlayPause}
-                  className={`flex items-center justify-center w-8 h-8 shrink-0 rounded-full bg-white text-black transition-colors ${media.can_play || media.can_pause ? 'hover:bg-gray-200' : 'opacity-50'}`}
-                >
-                  {media.playback_status === "Playing" ? (
-                    <Pause size={15} className="fill-current" aria-hidden="true" />
-                  ) : (
-                    <Play size={15} className="fill-current ml-0.5" aria-hidden="true" />
-                  )}
-                </motion.button>
-                <motion.button
-                  type="button"
-                  aria-label="Next track"
-                  disabled={!media.can_skip_next}
-                  onClick={handleNext}
-                  className={`flex items-center justify-center w-7 h-8 rounded transition-colors disabled:cursor-not-allowed ${media.can_skip_next ? 'text-white/65 hover:text-white hover:bg-white/10' : 'text-white/25'}`}
-                >
-                  <SkipForward size={15} aria-hidden="true" />
-                </motion.button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <div className="flex-1 min-w-0 flex items-center h-full">
+                <TrackInfo title={media.title || (media.playback_status === 'Playing' ? 'Media playing' : '')} artist={media.artist || ""} expanded={false} />
+          </div>
         )}
       </motion.div>
 
       {isExpanded && (
         <motion.div layout className="w-full text-center">
-          <TrackInfo title={media.title || ""} artist={media.artist || ""} expanded={true} />
+          <TrackInfo title={media.title || (media.playback_status === 'Playing' ? 'Media playing' : '')} artist={media.artist || ""} expanded={true} />
           <span className="mt-1 inline-block text-[9px] font-medium uppercase tracking-[0.16em] text-white/40" aria-live="polite">
             {playbackLabel}
           </span>
@@ -152,14 +106,15 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
       )}
 
       {!isExpanded && (
-        <motion.div layout className="flex-shrink-0 flex items-center gap-2.5 pr-1">
-          <motion.div
-            className="w-[22px] h-4 flex items-center justify-end overflow-hidden"
-            animate={{ opacity: isHovered ? 0 : 1 }}
-            transition={{ duration: 0.18 }}
+        <motion.div layout className="flex-shrink-0 flex items-center gap-2 pr-1">
+          <motion.button
+            type="button"
+            aria-label={media.playback_status === "Playing" ? "Pause playback" : "Start playback"}
+            onClick={handlePlayPause}
+            className={`w-[22px] h-4 flex items-center justify-end overflow-hidden cursor-pointer transition-opacity ${isHovered ? 'opacity-100' : 'opacity-85'}`}
           >
             <MiniVisualizer playbackStatus={media.playback_status} />
-          </motion.div>
+          </motion.button>
 
           <AnimatePresence>
             {privacyActive && cameraMicEnabled && (
@@ -219,7 +174,7 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
                 aria-label={media.playback_status === "Playing" ? "Pause playback" : "Start playback"}
                 aria-pressed={media.playback_status === "Playing"}
                 onClick={handlePlayPause}
-                className={`flex items-center justify-center w-10 h-10 rounded-full bg-white text-black transition-colors ${media.can_play || media.can_pause ? 'hover:bg-gray-200' : 'opacity-50'}`}
+                className={`flex items-center justify-center w-10 h-10 rounded-full bg-[#e55249] text-[#190d0c] transition-colors ${media.can_play || media.can_pause ? 'hover:bg-[#f06b61]' : 'opacity-50'}`}
               >
                 {media.playback_status === "Playing" ? (
                   <Pause size={20} className="fill-current" aria-hidden="true" />

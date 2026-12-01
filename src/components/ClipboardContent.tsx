@@ -34,7 +34,7 @@ export function ClipboardContent({ data, mode }: ClipboardContentProps) {
     >
       <motion.div
         layout
-        className="flex items-center justify-center rounded-full bg-indigo-500/20 text-indigo-300 shrink-0"
+        className="flex items-center justify-center rounded-xl bg-[#e55249]/15 text-[#f07a70] shrink-0"
         animate={{ width: isExpanded ? 48 : 30, height: isExpanded ? 48 : 30 }}
       >
         <Icon size={isExpanded ? 21 : 15} />

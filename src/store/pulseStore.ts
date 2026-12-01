@@ -29,6 +29,11 @@ export interface PulseNotification {
 const NOTIFICATION_HISTORY_KEY = 'pulse-notification-history-v1';
 const MAX_NOTIFICATION_HISTORY = 50;
 
+function hasMediaToResume(media: MediaState | null): boolean {
+  return !!media && (media.playback_status === 'Playing'
+    || (media.playback_status !== 'Closed' && !!media.title));
+}
+
 function readNotificationHistory(): PulseNotification[] {
   try {
     const raw = localStorage.getItem(NOTIFICATION_HISTORY_KEY);
@@ -198,8 +203,6 @@ export const usePulseStore = create<PulseStore>((set) => {
       }
     }
 
-    console.log(`[NOTIFICATION]\nreceived id=${safeNotification.id}\nqueue=${nextNotifications.length}`);
-
     let notificationHistory = state.notificationHistory;
     if (state.notificationHistoryEnabled) {
       // History keeps only content allowed by the preview preference. Icons can
@@ -229,7 +232,7 @@ export const usePulseStore = create<PulseStore>((set) => {
     if (nextNotifications.length === 0) {
       if (state.mode === 'notification' || state.mode === 'expanded-notification') {
         const downloadAvailable = state.downloads.length > 0;
-        const mediaAvailable = state.media?.playback_status !== 'Closed' && !!state.media?.title;
+        const mediaAvailable = hasMediaToResume(state.media);
         
         if (downloadAvailable) {
           newMode = 'download';
@@ -248,9 +251,6 @@ export const usePulseStore = create<PulseStore>((set) => {
       }
     }
     
-    console.log(`[NOTIFICATION]\nconsumed id=${id}\nqueue=${nextNotifications.length}`);
-    console.log(`[PRESENTATION]\nunderlying=${state.media?.title ? 'music' : (state.downloads.length ? 'download' : 'idle')}\ntemporary=${newMode}`);
-
     return {
       notifications: nextNotifications,
       mode: newMode
@@ -259,7 +259,7 @@ export const usePulseStore = create<PulseStore>((set) => {
   clearNotifications: () => set((state) => {
     for (const notification of state.notifications) rememberTerminalId(consumedNotificationIds, notification.id);
     const downloadAvailable = state.downloads.length > 0;
-    const mediaAvailable = state.media?.playback_status !== 'Closed' && !!state.media?.title;
+    const mediaAvailable = hasMediaToResume(state.media);
     let newMode = state.mode;
     if (state.mode.includes('notification')) {
       if (downloadAvailable) newMode = 'download';
@@ -286,7 +286,7 @@ export const usePulseStore = create<PulseStore>((set) => {
       rememberTerminalId(terminalDownloadIds, download.id);
       const remaining = state.downloads.filter(item => item.id !== download.id);
       const mode = (state.mode === 'download' || state.mode === 'expanded-download') && remaining.length === 0
-        ? (state.media?.playback_status !== 'Closed' && !!state.media?.title ? 'music' : 'idle')
+        ? (hasMediaToResume(state.media) ? 'music' : 'idle')
         : state.mode;
       return { downloads: remaining, mode };
     }
@@ -348,22 +348,19 @@ export const usePulseStore = create<PulseStore>((set) => {
       } else if (state.notifications.length > 0) {
         mode = 'notification';
       } else {
-        mode = state.media?.playback_status !== 'Closed' && !!state.media?.title ? 'music' : 'idle';
+        mode = hasMediaToResume(state.media) ? 'music' : 'idle';
       }
     }
     return { completedDownload: null, mode };
   }),
   removeDownload: (id) => set((state) => {
     rememberTerminalId(terminalDownloadIds, id);
-    console.log(`[Download] removing active id=${id}`);
     const nextDownloads = state.downloads.filter(d => d.id !== id);
     let newMode = state.mode;
     if (nextDownloads.length === 0) {
       if (state.mode === 'download' || state.mode === 'expanded-download') {
-        console.log(`[Presentation] recalculating after download completion`);
-        const mediaAvailable = state.media?.playback_status !== 'Closed' && !!state.media?.title;
+        const mediaAvailable = hasMediaToResume(state.media);
         newMode = mediaAvailable ? 'music' : 'idle';
-        console.log(`[Presentation] result=${newMode}`);
       }
     } else if (state.mode === 'expanded-download') {
       newMode = 'expanded-download';
@@ -382,7 +379,7 @@ export const usePulseStore = create<PulseStore>((set) => {
       downloads: [],
       completedDownload: null,
       mode: (state.mode === 'download' || state.mode === 'expanded-download') ?
-        ((state.media?.playback_status !== 'Closed' && !!state.media?.title) ? 'music' : 'idle') :
+        (hasMediaToResume(state.media) ? 'music' : 'idle') :
         state.mode,
     };
   }),
@@ -393,7 +390,7 @@ export const usePulseStore = create<PulseStore>((set) => {
   clearHardwareAlert: () => set((state) => ({
     hardwareAlert: null,
     mode: (state.mode === 'hardware-alert' || state.mode === 'expanded-hardware') ? 
-      ((state.media?.playback_status !== 'Closed' && !!state.media?.title) ? 'music' : 'idle') : 
+      (hasMediaToResume(state.media) ? 'music' : 'idle') :
       state.mode
   })),
   // Clipboard data is temporary presentation payload only. The Activity Engine

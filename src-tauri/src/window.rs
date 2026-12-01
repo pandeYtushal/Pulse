@@ -101,9 +101,9 @@ pub struct HitRegion {
     pub retraction_enabled: bool,
 }
 
-const RETRACTION_ENTER_DISTANCE: f64 = 16.0;
-const RETRACTION_EXIT_DISTANCE: f64 = 44.0;
-const RETRACTION_DEBOUNCE: Duration = Duration::from_millis(110);
+const RETRACTION_ENTER_DISTANCE: f64 = 40.0;
+const RETRACTION_EXIT_DISTANCE: f64 = 56.0;
+const RETRACTION_DEBOUNCE: Duration = Duration::from_millis(80);
 const TOP_EDGE_REVEAL_PADDING: f64 = 12.0;
 
 fn cursor_in_top_edge_reveal(
@@ -432,19 +432,24 @@ pub fn setup_window(app: &AppHandle) {
                             let _ = app_handle.emit("pulse-edge-hover", edge_hovered);
                         }
 
-                        let pad_x = 16.0;
-                        let pad_y = 12.0;
+                        let pad_x = 8.0;
+                        let pad_y = 6.0;
                         let cursor_in_pulse = mx >= hit_x - pad_x
                             && mx <= hit_right + pad_x
                             && my >= hit_y - pad_y
                             && my <= hit_bottom + pad_y;
 
-                        let trigger_x_min = hit_x - 200.0;
-                        let trigger_x_max = hit_right + 200.0;
-                        let cursor_in_trigger_enter = my <= hit_y + RETRACTION_ENTER_DISTANCE
+                        // Treat the browser chrome around the notch as a broad
+                        // approach zone from above, below, or either side.
+                        let trigger_x_min = hit_x - 300.0;
+                        let trigger_x_max = hit_right + 300.0;
+                        let trigger_y_min = hit_y - 24.0;
+                        let cursor_in_trigger_enter = my >= trigger_y_min
+                            && my <= hit_y + RETRACTION_ENTER_DISTANCE
                             && mx >= trigger_x_min
                             && mx <= trigger_x_max;
-                        let cursor_in_trigger_exit = my <= hit_y + RETRACTION_EXIT_DISTANCE
+                        let cursor_in_trigger_exit = my >= trigger_y_min
+                            && my <= hit_y + RETRACTION_EXIT_DISTANCE
                             && mx >= trigger_x_min
                             && mx <= trigger_x_max;
 
