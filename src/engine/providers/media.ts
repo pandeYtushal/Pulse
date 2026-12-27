@@ -6,7 +6,6 @@ import { MediaState } from '../../store/pulseStore';
 export class MediaProvider {
   private unlistenPromise: Promise<() => void> | null = null;
   private lastState: string = 'Closed';
-  private lastTitle: string = '';
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
 
@@ -20,13 +19,10 @@ export class MediaProvider {
 
       if (media.playback_status === 'Playing' && this.lastState !== 'Playing') {
         eventType = EventType.MEDIA_PLAYING;
-      } else if (media.playback_status === 'Paused' && this.lastState !== 'Paused') {
+      } else if (media.playback_status === 'Paused') {
         eventType = EventType.MEDIA_PAUSED;
-      } else if ((media.playback_status === 'Closed' || media.playback_status === 'Stopped') &&
-        (this.lastState !== media.playback_status || !!this.lastTitle)) {
+      } else if (media.playback_status === 'Closed' || media.playback_status === 'Stopped') {
         eventType = EventType.MEDIA_STOPPED;
-      } else if (media.title !== this.lastTitle) {
-        eventType = EventType.MEDIA_CHANGED;
       }
 
       pulseEventBus.emit({
@@ -39,7 +35,6 @@ export class MediaProvider {
       });
 
       this.lastState = media.playback_status;
-      this.lastTitle = media.title || '';
     }).catch((error) => {
       this.unlistenPromise = null;
       console.error('[Media] listener failed; retrying in 5 seconds', error);

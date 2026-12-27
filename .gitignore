@@ -31,3 +31,7 @@ dev_log.txt
 *.njsproj
 *.sln
 *.sw?
+
+# Personal interview materials
+/Pulse-Interview*.docx
+/Pulse-Interview*.pdf

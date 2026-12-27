@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { DEFAULT_SETTINGS } from '../settings/defaults';
+import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Bell, Cable, Monitor, RotateCcw, Settings, Shield, Trash2, X } from 'lucide-react';
+import { Activity, AudioLines, Bell, Monitor, RefreshCw, RotateCcw, SlidersHorizontal, Shield, Trash2, X } from 'lucide-react';
 import { useSettingsStore } from '../settings/store';
 import { usePulseStore } from '../store/pulseStore';
 import type { PulseSettings } from '../settings/types';
+import { NotificationIcon } from './NotificationContent/NotificationIcon';
 import { PositionControls } from './PositionControls';
 
 type Page = 'general' | 'appearance' | 'activity' | 'privacy';
@@ -17,7 +19,7 @@ function Toggle({ label, description, checked, onChange }: {
       onClick={() => onChange(!checked)}
       style={{ cursor: 'pointer', userSelect: 'none' }}
     >
-      <div className="min-w-0">
+      <div className="settings-copy">
         <div className="settings-label">{label}</div>
         {description && <div className="settings-description">{description}</div>}
       </div>
@@ -39,7 +41,47 @@ function Toggle({ label, description, checked, onChange }: {
 }
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="settings-group"><h3>{title}</h3>{children}</section>;
+  return <section className="settings-group"><h2>{title}</h2>{children}</section>;
+}
+
+function SnoozeControl() {
+  const until = useSettingsStore(state => state.settings.snoozeUntil);
+  const set = useSettingsStore(state => state.setSetting);
+  useEffect(() => {
+    if (!until) return;
+    const timer = setTimeout(() => set('snoozeUntil', 0), Math.max(0, until - Date.now()));
+    return () => clearTimeout(timer);
+  }, [until, set]);
+  return <button type="button" className="settings-reset" onClick={() => set('snoozeUntil', until ? 0 : Date.now() + 900000)}>
+    {until ? 'End snooze · until ' + new Date(until).toLocaleTimeString() : 'Snooze notifications for 15 min'}
+  </button>;
+}
+
+function SourceStatus() {
+  const [attempt, retry] = useState(0);
+  const [status, setStatus] = useState<{ access: string; listener: string } | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    setStatus(null);
+    void Promise.allSettled([invoke<string>('check_notification_permission'), invoke<boolean>('bridge_ready')]).then(([permission, bridge]) => {
+      if (stopped) return;
+      const access = permission.status === 'fulfilled' ? permission.value : 'Unavailable';
+      const listener = bridge.status === 'fulfilled' && bridge.value ? 'Listening' : 'Unavailable · retries automatically';
+      setStatus({ access, listener });
+    });
+    return () => { stopped = true; };
+  }, [attempt]);
+  return <div className="settings-row">
+    <div className="settings-copy">
+      <div className="settings-label">Sources</div>
+      <div className="settings-description" role="status">
+        {status ? <>Windows notifications · {status.access}<br />Browser bridge · {status.listener}</> : 'Checking sources…'}
+      </div>
+    </div>
+    <button type="button" className="settings-reset" disabled={!status} onClick={() => retry(n => n + 1)}>
+      <RefreshCw size={14} /> Recheck
+    </button>
+  </div>;
 }
 
 export function SettingsPanel({ onClose }: { onClose: () => void }) {
@@ -57,45 +99,70 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
     usePulseStore.getState().setNotificationsEnabled(true);
     usePulseStore.getState().setShowNotificationContent(false);
     usePulseStore.getState().setNotificationHistoryEnabled(false);
-    void invoke('enable_autostart').catch((error) => console.warn('[Startup] Could not restore startup registration', error));
+    if (!import.meta.env.DEV) void invoke('enable_autostart').catch((error) => console.warn('[Startup] Could not restore startup registration', error));
     setConfirmReset(false);
   };
 
-  const pages: { id: Page; label: string; description: string; icon: typeof Settings }[] = [
-    { id: 'general', label: 'General', description: 'Startup, shortcuts and defaults', icon: Settings },
-    { id: 'appearance', label: 'Appearance', description: 'Choose where Pulse sits on your display', icon: Monitor },
-    { id: 'activity', label: 'Activity', description: 'Choose which Windows events Pulse shows', icon: Cable },
-    { id: 'privacy', label: 'Privacy', description: 'Notifications and local data', icon: Shield },
+  const pages: { id: Page; label: string; icon: typeof Activity }[] = [
+    { id: 'general', label: 'General', icon: SlidersHorizontal },
+    { id: 'appearance', label: 'Appearance', icon: Monitor },
+    { id: 'activity', label: 'Activity', icon: Activity },
+    { id: 'privacy', label: 'Privacy', icon: Shield },
   ];
-  const activePage = pages.find(item => item.id === page)!;
 
   return <div className="settings-panel" onClick={(event) => event.stopPropagation()}>
     <aside className="settings-sidebar">
-      <div className="settings-brand">
-        <span className="settings-brand-mark" aria-hidden="true">P</span>
-        <span><strong>Pulse</strong><small>CONTROL CENTER</small></span>
-      </div>
+      <div className="settings-brand"><AudioLines size={21} aria-hidden="true" />Pulse</div>
       <nav className="settings-nav" aria-label="Settings pages">
-        {pages.map(({ id, label, icon: Icon }) => <button type="button" key={id} className={page === id ? 'active' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}><Icon size={16} />{label}</button>)}
+        {pages.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>
+          <Icon size={16} aria-hidden="true" />{label}
+        </button>)}
       </nav>
-      <div className="settings-sidebar-footer"><span className="settings-status-dot" />Pulse is running</div>
+      <span className="settings-caption">Control Center</span>
     </aside>
-    <main className="settings-main">
-      <header className="settings-header">
-        <div><h1 className="settings-title">{activePage.label}</h1><p className="settings-caption">{activePage.description}</p></div>
-        <button type="button" className="settings-close" aria-label="Close settings" onClick={onClose}><X size={16} /></button>
-      </header>
-      <div className="settings-content">
-      {page === 'general' && <>
-        <Group title="Startup"><Toggle label="Start Pulse with Windows" description="Open Pulse in the background after you sign in." checked={settings.startWithWindows} onChange={setStartup} /></Group>
-        <Group title="Shortcut"><div className="settings-row"><div><div className="settings-label">Toggle Pulse</div><div className="settings-description">Show or hide the Pulse surface</div></div><kbd>Ctrl&nbsp; + &nbsp;Alt&nbsp; + &nbsp;P</kbd></div></Group>
-        <Group title="Getting Started"><div className="settings-row"><div><div className="settings-label">Welcome tour</div><div className="settings-description">Replay the introductory walkthrough and setup guide.</div></div><button className="settings-reset" style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.2)' }} onClick={() => { reopenOnboarding(); onClose(); }}>Start Tour</button></div></Group>
-        <Group title="Reset"><div className="settings-row"><div><div className="settings-label">Restore default settings</div><div className="settings-description">Your onboarding status stays complete.</div></div><button className="settings-reset" onClick={() => setConfirmReset(true)}><RotateCcw size={13} /> Reset</button></div></Group>
-      </>}
+    <header className="settings-header">
+      <h1>{pages.find(item => item.id === page)?.label}</h1>
+      <button type="button" className="settings-close" aria-label="Close settings" onClick={onClose}><X size={18} /></button>
+    </header>
+    <main key={page} className="settings-content" tabIndex={0} aria-label={page + " settings"}>
+      {page === 'general' && <div className="settings-general">
+        <div className="settings-row">
+          <div className="settings-copy">
+            <div className="settings-label">Toggle Pulse</div>
+            <div className="settings-description">Open the current activity or settings.</div>
+          </div>
+          <div className="settings-keys"><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd></div>
+        </div>
+        {import.meta.env.DEV ? <div className="settings-row">
+          <div className="settings-copy">
+            <div className="settings-label">Start Pulse with Windows</div>
+            <div className="settings-description">Unavailable in development.</div>
+          </div>
+        </div> : <Toggle label="Start Pulse with Windows" description="Open Pulse in the background after you sign in." checked={settings.startWithWindows} onChange={setStartup} />}
+        <SourceStatus />
+        <div className="settings-row">
+          <div className="settings-copy">
+            <div className="settings-label">Welcome tour</div>
+            <div className="settings-description">Replay the introduction and setup guide.</div>
+          </div>
+          <button className="settings-reset" onClick={() => { reopenOnboarding(); onClose(); }}>Start tour</button>
+        </div>
+        <div className="settings-row">
+          <div className="settings-copy">
+            <div className="settings-label">Restore defaults</div>
+            <div className="settings-description">Your onboarding status stays complete.</div>
+          </div>
+          <button className="settings-reset caution" onClick={() => setConfirmReset(true)}>Reset</button>
+        </div>
+      </div>}
       {page === 'appearance' && <>
-        <Group title="Position"><div className="settings-label">Choose where Pulse appears on your screen.</div>
+        <Group title="Interaction">
+          <Toggle label="Reveal idle Pulse on hover" description="Off over maximized apps. Use Ctrl+Alt+P or the tray anytime." checked={settings.hoverReveal} onChange={v => set('hoverReveal', v)} />
+          <label className="settings-row">Notch width · {settings.musicWidth} px<input type="range" min="220" max="380" step="4" value={settings.musicWidth} onChange={event => set('musicWidth', Number(event.target.value))} /></label>
+        </Group>
+        <Group title="Position"><div className="settings-label">Position and notch width are remembered for each display selection.</div>
           <PositionControls value={settings.position} onChange={position => set('position', position)} />
-          <button className="position-reset" type="button" onClick={() => set('position', { horizontal: 'center', verticalOffset: 2, display: 'active' })}><RotateCcw size={12} /> Reset to default</button>
+          <button className="position-reset" type="button" onClick={() => { set('position', { ...settings.position, horizontal: 'center', verticalOffset: 2 }); set('musicWidth', DEFAULT_SETTINGS.musicWidth); }}><RotateCcw size={12} /> Reset to default</button>
         </Group>
       </>}
       {page === 'activity' && <>
@@ -113,6 +180,14 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         </Group>
       </>}
       {page === 'privacy' && <>
+        <Group title="Quiet hours">
+          <Toggle label="Silence new notifications" description="During these local hours, Pulse skips incoming notifications and their history. Equal times disable the interval." checked={settings.quietHours} onChange={v => set('quietHours', v)} />
+          {settings.quietHours && <div className="settings-row">
+            <label>From <input type="time" value={settings.quietStart} onChange={e => e.target.value && set('quietStart', e.target.value)} /></label>
+            <label>Until <input type="time" value={settings.quietEnd} onChange={e => e.target.value && set('quietEnd', e.target.value)} /></label>
+          </div>}
+          <SnoozeControl />
+        </Group>
         <Group title="Notifications"><Toggle label="Show notifications" description="Surface incoming Windows notifications in Pulse." checked={settings.notificationsEnabled} onChange={(v) => { set('notificationsEnabled', v); usePulseStore.getState().setNotificationsEnabled(v); }} />
           <Toggle label="Show notification previews" description="Display notification text. Sensitive app content remains hidden." checked={settings.showNotificationPreview} onChange={(v) => { set('showNotificationPreview', v); usePulseStore.getState().setShowNotificationContent(v); }} />
           <Toggle label="Keep notification history" description="Save up to 50 recent notifications on this PC. Off by default; turning it off clears the history." checked={settings.notificationHistory} onChange={(v) => { set('notificationHistory', v); usePulseStore.getState().setNotificationHistoryEnabled(v); }} />
@@ -126,16 +201,15 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           {notificationHistory.length === 0 ? <p className="settings-description">New notifications will appear here.</p> :
             <div className="max-h-40 overflow-y-auto rounded-lg border border-white/10 divide-y divide-white/5">
               {notificationHistory.map(item => <article key={item.id} className="px-3 py-2">
-                <div className="flex items-center justify-between gap-3"><span className="text-[11px] font-medium text-white/80 truncate">{item.appName}</span><time className="text-[10px] text-white/40 shrink-0">{new Date(item.timestamp).toLocaleString()}</time></div>
-                <div className="text-[11px] text-white/60 truncate mt-0.5">{item.title}</div>
-                {item.body && <div className="text-[10px] text-white/40 truncate">{item.body}</div>}
+                <div className="flex items-center justify-between gap-3"><NotificationIcon appName={item.appName} size={18} /><span className="text-[13px] flex-1 font-medium text-white/80 truncate">{item.appName}</span><time className="text-[12px] text-white/70 shrink-0">{new Date(item.timestamp).toLocaleString()}</time></div>
+                <div className="text-[13px] text-white/60 truncate mt-0.5">{item.title}</div>
+                {item.body && <div className="text-[12px] text-white/70 truncate">{item.body}</div>}
               </article>)}
             </div>}
         </Group>}
         <Group title="Indicators"><Toggle label="Camera and microphone indicator" description="Show a dot when Windows reports either device is in use." checked={settings.cameraMicIndicator} onChange={(v) => set('cameraMicIndicator', v)} /></Group>
         <p className="settings-note"><Bell size={13} /> Notification history stays on this PC and is off until you enable it.</p>
       </>}
-      </div>
     </main>
     {confirmReset && <div className="settings-confirm" role="alertdialog" aria-modal="true" aria-label="Reset settings"><div className="settings-confirm-box"><strong>Reset Pulse settings?</strong><p>This restores default preferences. Onboarding will stay complete.</p><div><button onClick={() => setConfirmReset(false)}>Cancel</button><button className="danger" onClick={reset}>Reset settings</button></div></div></div>}
   </div>;

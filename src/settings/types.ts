@@ -10,6 +10,14 @@ export interface PulseSettings {
     display: 'primary' | 'active' | `monitor:${string}`;
   };
 
+  hoverReveal: boolean;
+  musicWidth: number;
+  displayProfiles: Record<string, { position: PulseSettings['position']; musicWidth: number }>;
+  quietHours: boolean;
+  quietStart: string;
+  quietEnd: string;
+  snoozeUntil: number;
+
   // Notifications
   notificationsEnabled: boolean;
   showNotificationPreview: boolean;

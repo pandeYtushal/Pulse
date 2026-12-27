@@ -99,6 +99,8 @@ pub struct HitRegion {
     pub pointer_offset_x: f64,
     pub pointer_offset_y: f64,
     pub retraction_enabled: bool,
+    pub passive: bool,
+    pub manual_only: bool,
 }
 
 const RETRACTION_ENTER_DISTANCE: f64 = 40.0;
@@ -118,6 +120,16 @@ fn cursor_in_top_edge_reveal(
         && cursor_x <= hit_x + width + TOP_EDGE_REVEAL_PADDING
         && cursor_y >= hit_y - TOP_EDGE_REVEAL_PADDING
         && cursor_y <= hit_y + height + TOP_EDGE_REVEAL_PADDING
+}
+
+// A drag keeps its original owner. Crossing the line during a browser tab
+// drag must not transfer the gesture to Pulse, or vice versa.
+fn ignore_music_input(inside: bool, pressed: bool, previous: Option<bool>) -> bool {
+    if pressed {
+        previous.unwrap_or(true)
+    } else {
+        !inside
+    }
 }
 
 fn update_retraction_state(
@@ -215,27 +227,17 @@ pub fn position_pulse(window: &tauri::WebviewWindow) {
         let scale_factor = monitor.scale_factor();
         let work_area = monitor.work_area();
 
-        let wa_width = work_area.size.width as f64 / scale_factor;
-        let wa_height = work_area.size.height as f64 / scale_factor;
-        let offset = (config.vertical_offset.clamp(0, 40) as f64).min((wa_height - 1.0).max(0.0));
-        let (requested_width, requested_height) = current_pulse_dimensions();
-        let width = requested_width.min(wa_width).max(1.0);
-        let height = requested_height.min((wa_height - offset).max(1.0)).max(1.0);
-        let physical_width = (width * scale_factor).round().max(1.0) as u32;
-        let physical_height = (height * scale_factor).round().max(1.0) as u32;
-
-        let x = match config.horizontal.as_str() {
-            "left" => work_area.position.x as f64,
-            "right" => {
-                (work_area.position.x + work_area.size.width as i32 - physical_width as i32) as f64
-            }
-            _ => {
-                (work_area.position.x as f64)
-                    + (work_area.size.width as f64 - physical_width as f64) / 2.0
-            }
-        };
-        let y = work_area.position.y as f64 + offset * scale_factor;
-
+        let (x, y, physical_width, physical_height) = placement(
+            &config,
+            (
+                work_area.position.x,
+                work_area.position.y,
+                work_area.size.width,
+                work_area.size.height,
+            ),
+            scale_factor,
+            current_pulse_dimensions(),
+        );
         let expected_size = (physical_width, physical_height);
         if let Ok(current_size) = window.inner_size() {
             if current_size.width != expected_size.0 || current_size.height != expected_size.1 {
@@ -280,6 +282,8 @@ pub fn set_hit_region(
     pointer_height: Option<f64>,
     pointer_offset_x: Option<f64>,
     pointer_offset_y: Option<f64>,
+    passive: Option<bool>,
+    manual_only: Option<bool>,
 ) {
     let width = width.clamp(1.0, 800.0);
     let height = height.clamp(1.0, 600.0);
@@ -292,6 +296,8 @@ pub fn set_hit_region(
         .unwrap_or(0.0)
         .clamp(0.0, height - pointer_height);
     if let Ok(mut region) = state.lock() {
+        region.passive = passive.unwrap_or(false);
+        region.manual_only = manual_only.unwrap_or(false);
         region.width = width;
         region.height = height;
         region.pointer_width = pointer_width;
@@ -393,6 +399,8 @@ pub fn setup_window(app: &AppHandle) {
                             pointer_offset_x,
                             pointer_offset_y,
                             retraction_enabled,
+                            passive,
+                            manual_only,
                         ) = {
                             let region = region_state
                                 .lock()
@@ -404,6 +412,8 @@ pub fn setup_window(app: &AppHandle) {
                                 region.pointer_offset_x,
                                 region.pointer_offset_y,
                                 region.retraction_enabled,
+                                region.passive,
+                                region.manual_only,
                             )
                         };
 
@@ -418,26 +428,53 @@ pub fn setup_window(app: &AppHandle) {
                         let hit_right = hit_x + pointer_width;
                         let hit_bottom = hit_y + pointer_height;
                         let is_inside =
-                            mx >= hit_x && mx <= hit_right && my >= hit_y && my <= hit_bottom;
-                        let edge_hovered = cursor_in_top_edge_reveal(
-                            mx,
-                            my,
-                            hit_x,
-                            hit_y,
-                            pointer_width,
-                            pointer_height,
-                        );
+                            mx >= hit_x && mx < hit_right && my >= hit_y && my < hit_bottom;
+                        // Compare monitors in physical coordinates, including negative origins.
+                        let music = passive && retraction_enabled;
+                        let blocked = passive
+                            && !music
+                            && (manual_only
+                                || unsafe {
+                                    use windows::Win32::Graphics::Gdi::{
+                                        MonitorFromPoint, MonitorFromWindow, MONITOR_DEFAULTTONULL,
+                                    };
+                                    use windows::Win32::UI::WindowsAndMessaging::{
+                                        GetForegroundWindow, IsZoomed,
+                                    };
+                                    let foreground = GetForegroundWindow();
+                                    IsZoomed(foreground).as_bool()
+                                        && MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL)
+                                            == MonitorFromPoint(
+                                                POINT {
+                                                    x: pos.x + size.width as i32 / 2,
+                                                    y: pos.y,
+                                                },
+                                                MONITOR_DEFAULTTONULL,
+                                            )
+                                });
+                        let edge_hovered = passive
+                            && !blocked
+                            && cursor_in_top_edge_reveal(
+                                mx,
+                                my,
+                                hit_x,
+                                hit_y,
+                                pointer_width,
+                                pointer_height,
+                            );
                         if last_edge_hovered != Some(edge_hovered) {
                             last_edge_hovered = Some(edge_hovered);
                             let _ = app_handle.emit("pulse-edge-hover", edge_hovered);
                         }
 
-                        let pad_x = 8.0;
-                        let pad_y = 6.0;
-                        let cursor_in_pulse = mx >= hit_x - pad_x
-                            && mx <= hit_right + pad_x
-                            && my >= hit_y - pad_y
-                            && my <= hit_bottom + pad_y;
+                        // Music retracts even when approached directly over the handle.
+                        let held = music
+                            && unsafe {
+                                use windows::Win32::UI::Input::KeyboardAndMouse::{
+                                    GetAsyncKeyState, VK_LBUTTON,
+                                };
+                                GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0
+                            };
 
                         // Treat the browser chrome around the notch as a broad
                         // approach zone from above, below, or either side.
@@ -457,8 +494,8 @@ pub fn setup_window(app: &AppHandle) {
                             &mut retracted,
                             &mut approach_started,
                             &mut exit_started,
-                            retraction_enabled,
-                            cursor_in_pulse,
+                            music,
+                            false,
                             cursor_in_trigger_enter,
                             cursor_in_trigger_exit,
                             now,
@@ -466,12 +503,17 @@ pub fn setup_window(app: &AppHandle) {
                             let _ = app_handle.emit("pulse-proximity", is_retracted);
                         }
 
-                        // Outside the live Pulse hit area, clicks pass through to the
-                        // app underneath. While retracted, the shell also yields input.
-                        let ignore_cursor_events = retracted || !is_inside;
+                        // A maximized app suppresses idle hover, but the thin
+                        // music handle remains available for deliberate pulls.
+                        let ignore_cursor_events = if music {
+                            ignore_music_input(is_inside, held, last_ignore_cursor_events)
+                        } else {
+                            blocked || !is_inside
+                        };
                         if last_ignore_cursor_events != Some(ignore_cursor_events) {
-                            last_ignore_cursor_events = Some(ignore_cursor_events);
-                            let _ = w.set_ignore_cursor_events(ignore_cursor_events);
+                            if w.set_ignore_cursor_events(ignore_cursor_events).is_ok() {
+                                last_ignore_cursor_events = Some(ignore_cursor_events);
+                            }
                         }
                     }
                 }
@@ -594,6 +636,15 @@ mod tests {
         assert_eq!(normalized.horizontal, "right");
         assert_eq!(normalized.vertical_offset, 0);
         assert_eq!(normalized.display, "primary");
+    }
+
+    #[test]
+    fn music_handle_preserves_drag_ownership() {
+        assert!(ignore_music_input(false, false, Some(false)));
+        assert!(!ignore_music_input(true, false, Some(true)));
+        assert!(ignore_music_input(true, true, Some(true)));
+        assert!(!ignore_music_input(false, true, Some(false)));
+        assert!(ignore_music_input(true, true, None));
     }
 
     #[test]
@@ -791,4 +842,47 @@ mod tests {
             "the pending retraction timer must be canceled while interacting"
         );
     }
+}
+
+fn placement(
+    config: &PositionConfig,
+    (left, top, area_width, area_height): (i32, i32, u32, u32),
+    scale_factor: f64,
+    dimensions: (f64, f64),
+) -> (f64, f64, u32, u32) {
+    let wa_width = area_width as f64 / scale_factor;
+    let wa_height = area_height as f64 / scale_factor;
+    let offset = (config.vertical_offset.clamp(0, 40) as f64).min((wa_height - 1.0).max(0.0));
+    let (requested_width, requested_height) = dimensions;
+    let width = requested_width.min(wa_width).max(1.0);
+    let height = requested_height.min((wa_height - offset).max(1.0)).max(1.0);
+    let physical_width = (width * scale_factor).round().max(1.0) as u32;
+    let physical_height = (height * scale_factor).round().max(1.0) as u32;
+
+    let x = match config.horizontal.as_str() {
+        "left" => left as f64,
+        "right" => (left + area_width as i32 - physical_width as i32) as f64,
+        _ => (left as f64) + (area_width as f64 - physical_width as f64) / 2.0,
+    };
+    let y = top as f64 + offset * scale_factor;
+
+    (x, y, physical_width, physical_height)
+}
+
+#[test]
+fn placement_handles_mixed_dpi_and_negative_origins() {
+    let mut config = PositionConfig::default();
+    assert_eq!(
+        placement(&config, (-1920, -100, 1920, 1080), 1.5, (268., 38.)),
+        (-1161., -97., 402, 57)
+    );
+    config.horizontal = "right".into();
+    assert_eq!(
+        placement(&config, (1920, 0, 2560, 1440), 2., (320., 38.)),
+        (3840., 4., 640, 76)
+    );
+    assert_eq!(
+        placement(&config, (0, 0, 640, 480), 1.25, (660., 500.)),
+        (0., 2.5, 640, 478)
+    );
 }

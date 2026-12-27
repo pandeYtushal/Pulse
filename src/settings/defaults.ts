@@ -5,6 +5,14 @@ export const DEFAULT_SETTINGS: PulseSettings = {
   startWithWindows: true,
   position: { horizontal: 'center', verticalOffset: 2, display: 'active' },
 
+  hoverReveal: false,
+  musicWidth: 316,
+  displayProfiles: {},
+  quietHours: false,
+  quietStart: '22:00',
+  quietEnd: '07:00',
+  snoozeUntil: 0,
+
   // Notifications
   notificationsEnabled: true,
   showNotificationPreview: false, // privacy: OFF by default

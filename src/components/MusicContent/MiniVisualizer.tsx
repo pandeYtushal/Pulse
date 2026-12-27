@@ -1,55 +1,30 @@
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { pulseMotion } from "../../utils/motion";
+import { motion, useReducedMotion } from "framer-motion";
 
-interface MiniVisualizerProps {
-  playbackStatus: string;
-}
+const heights = [12, 16, 19, 19, 16, 12, 7];
+const pulse = [0.22, 0.84, 0.5, 1];
 
-export function MiniVisualizer({ playbackStatus }: MiniVisualizerProps) {
-  const isPlaying = playbackStatus === "Playing";
-  const isStopped = playbackStatus === "Stopped" || playbackStatus === "Closed";
-  const reducedMotion = useReducedMotion() ?? false;
+export function MiniVisualizer({ playbackStatus }: { playbackStatus: string }) {
+  const reduced = useReducedMotion();
+  const playing = playbackStatus === "Playing";
+  if (playbackStatus === "Stopped" || playbackStatus === "Closed") return null;
 
   return (
-    <AnimatePresence>
-      {!isStopped && (
-        <motion.div
-          initial={{ opacity: 0, width: 0 }}
-          animate={{ opacity: 1, width: "auto" }}
-          exit={{ opacity: 0, width: 0 }}
-          transition={{ duration: pulseMotion.timing.normal }}
-          className="flex items-end justify-between w-[22px] h-[12px] overflow-hidden"
-        >
-          {[0, 1, 2, 3, 4].map((bar) => {
-            const activeVariants = [
-              ["30%", "70%", "40%", "90%", "30%"],
-              ["50%", "100%", "40%", "80%", "50%"],
-              ["40%", "80%", "90%", "50%", "40%"],
-              ["60%", "90%", "40%", "100%", "60%"],
-              ["40%", "70%", "50%", "90%", "40%"],
-            ];
-
-            return (
-              <motion.div
-                key={bar}
-                animate={{
-                  height: isPlaying && !reducedMotion ? activeVariants[bar] : reducedMotion ? activeVariants[bar][0] : "20%",
-                  opacity: isPlaying ? 0.68 : 0.32,
-                }}
-                transition={{
-                  duration: isPlaying ? 0.8 : 0.4,
-                  repeat: isPlaying && !reducedMotion ? Infinity : 0,
-                  repeatType: "mirror",
-                  ease: "easeInOut",
-                  delay: isPlaying ? bar * 0.15 : 0,
-                }}
-                className="w-[2px] bg-white/80 rounded-full origin-bottom"
-                style={{ minHeight: "15%" }}
-              />
-            );
-          })}
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <span aria-hidden="true" className="flex items-center gap-[2px]">
+      {heights.map((height, index) => (
+        <motion.span
+          key={index}
+          className="w-[2px] rounded-full bg-[#e9e9ed]"
+          style={{ height }}
+          animate={{ scaleY: playing ? (reduced ? 0.75 : pulse) : 0.25 }}
+          transition={playing && !reduced ? {
+            duration: 0.52 + index * 0.09,
+            delay: -index * 0.31,
+            repeat: Infinity,
+            repeatType: "reverse",
+            ease: "easeInOut",
+          } : { duration: reduced ? 0 : 0.18 }}
+        />
+      ))}
+    </span>
   );
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 pub struct MediaState {
     pub title: Option<String>,
     pub artist: Option<String>,
@@ -9,6 +9,8 @@ pub struct MediaState {
     pub duration: u64,
     pub position: u64,
     pub playback_status: String,
+    pub source_id: String,
+    pub can_seek: bool,
     pub can_play: bool,
     pub can_pause: bool,
     pub can_skip_previous: bool,
@@ -58,176 +60,142 @@ pub mod windows_media {
         }
     }
 
+    // WhatsApp can leave a voice note marked Playing past its end.
+    // A stationary position alone is normal for Windows media sessions.
+    fn expired_voice_note(state: &MediaState, now_ms: u128) -> bool {
+        state.playback_status == "Playing"
+            && state.source_id.to_ascii_lowercase().contains("whatsapp")
+            && state.timestamp > 0
+            && state.duration > 0
+            && state.position <= state.duration
+            && now_ms.saturating_sub(state.timestamp)
+                > u128::from((state.duration - state.position) / 10_000) + 5_000
+    }
+
+    #[test]
+    fn stale_whatsapp_timeline_expires_but_fresh_or_unbounded_playback_does_not() {
+        let mut clip = MediaState {
+            source_id: "WhatsApp.exe".into(),
+            playback_status: "Playing".into(),
+            position: 800_000_000,
+            duration: 814_065_000,
+            timestamp: 1000,
+            ..Default::default()
+        };
+        assert!(!expired_voice_note(&clip, 3000));
+        assert!(expired_voice_note(&clip, 150000));
+        clip.timestamp = 149000;
+        assert!(!expired_voice_note(&clip, 150000));
+        clip.timestamp = 1000;
+        clip.playback_status = "Paused".into();
+        assert!(!expired_voice_note(&clip, 150000));
+        clip.playback_status = "Playing".into();
+        clip.source_id = "Other".into();
+        assert!(!expired_voice_note(&clip, 150000));
+        clip.source_id = "WhatsApp.exe".into();
+        clip.duration = 0;
+        assert!(!expired_voice_note(&clip, 150000));
+    }
+
+    fn seek_target(position: i64, min: i64, max: i64, end: i64) -> Option<i64> {
+        let lower = min.max(0);
+        let upper = if max > lower { max.min(end) } else { end };
+        (upper > lower).then(|| position.clamp(lower, upper))
+    }
+
+    #[test]
+    fn seek_respects_session_limits() {
+        assert_eq!(seek_target(10, 20, 80, 100), Some(20));
+        assert_eq!(seek_target(90, 20, 80, 100), Some(80));
+        assert_eq!(seek_target(120, 0, 0, 100), Some(100));
+        assert_eq!(seek_target(10, 0, 0, 0), None);
+    }
+
+    #[tauri::command]
+    pub async fn media_seek(position: i64, source_id: String, title: String) -> Result<(), String> {
+        tauri::async_runtime::spawn_blocking(move || {
+            let session = get_current_session().ok_or("Media closed")?;
+            let current = session
+                .SourceAppUserModelId()
+                .map_err(|_| "Source unavailable")?;
+            if source_id.is_empty() || current.to_string_lossy() != source_id {
+                return Err("Source changed".to_owned());
+            }
+            let track = session
+                .TryGetMediaPropertiesAsync()
+                .and_then(|op| op.get())
+                .and_then(|props| props.Title())
+                .map_err(|_| "Track unavailable")?;
+            if track.to_string_lossy() != title {
+                return Err("Track changed".to_owned());
+            }
+            if !session
+                .GetPlaybackInfo()
+                .and_then(|i| i.Controls())
+                .and_then(|c| c.IsPlaybackPositionEnabled())
+                .unwrap_or(false)
+            {
+                return Err("Seeking unavailable".to_owned());
+            }
+            let timeline = session
+                .GetTimelineProperties()
+                .map_err(|_| "Timeline unavailable")?;
+            let target = seek_target(
+                position,
+                timeline.MinSeekTime().unwrap_or_default().Duration,
+                timeline.MaxSeekTime().unwrap_or_default().Duration,
+                timeline.EndTime().unwrap_or_default().Duration,
+            )
+            .ok_or("Invalid timeline")?;
+            match session
+                .TryChangePlaybackPositionAsync(target)
+                .and_then(|op| op.get())
+            {
+                Ok(true) => Ok(()),
+                _ => Err("Seek declined".to_owned()),
+            }
+        })
+        .await
+        .map_err(|_| "Seek failed".to_owned())?
+    }
+
     #[tauri::command]
     pub fn media_toggle() -> Result<String, String> {
-        println!("[Pulse Media] TOGGLE requested");
-
-        let session = get_current_session().ok_or_else(|| {
-            println!("[Pulse Media] Current session: false");
-            "No active GSMTC session".to_string()
-        })?;
-
-        println!("[Pulse Media] Current session: true");
-
-        let info = session
+        let session = get_current_session().ok_or("No active GSMTC session")?;
+        let status = session
             .GetPlaybackInfo()
-            .map_err(|e| format!("Failed to get playback info: {:?}", e))?;
-        let status = info
-            .PlaybackStatus()
-            .map_err(|e| format!("Failed to get playback status: {:?}", e))?
-            .0;
-        let controls = info
-            .Controls()
-            .map_err(|e| format!("Failed to get controls: {:?}", e))?;
-
-        let is_playing = status == 4; // 4 = Playing
-
-        println!(
-            "[Pulse Media] Playback status: {}",
-            if is_playing {
-                "Playing"
-            } else {
-                "Paused/Stopped"
-            }
-        );
-        println!(
-            "[Pulse Media] Can play: {}",
-            controls.IsPlayEnabled().unwrap_or(false)
-        );
-        println!(
-            "[Pulse Media] Can pause: {}",
-            controls.IsPauseEnabled().unwrap_or(false)
-        );
-
-        if is_playing {
-            println!("[Pulse Media] Sending PAUSE");
-            let future = session
-                .TryTogglePlayPauseAsync()
-                .map_err(|e| format!("Failed to execute toggle command: {:?}", e))?;
-            match future.get() {
-                Ok(true) => {
-                    println!("[Pulse Media] PAUSE completed: true");
-                    Ok("paused".to_string())
-                }
-                Ok(false) => {
-                    println!("[Pulse Media] PAUSE failed: false returned");
-                    Err("Pause command returned false".to_string())
-                }
-                Err(e) => {
-                    println!("[Pulse Media] PAUSE failed: {:?}", e);
-                    Err(format!("Failed to execute pause command: {:?}", e))
-                }
-            }
-        } else {
-            println!("[Pulse Media] Sending PLAY");
-            let future = session
-                .TryTogglePlayPauseAsync()
-                .map_err(|e| format!("Failed to execute toggle command: {:?}", e))?;
-            match future.get() {
-                Ok(true) => {
-                    println!("[Pulse Media] PLAY completed: true");
-                    Ok("playing".to_string())
-                }
-                Ok(false) => {
-                    println!("[Pulse Media] PLAY failed: false returned");
-                    Err("Play command returned false".to_string())
-                }
-                Err(e) => {
-                    println!("[Pulse Media] PLAY failed: {:?}", e);
-                    Err(format!("Failed to execute play command: {:?}", e))
-                }
-            }
+            .and_then(|info| info.PlaybackStatus())
+            .map_err(|e| format!("Failed to get playback status: {e}"))?;
+        let playing = status == windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+        let accepted = session
+            .TryTogglePlayPauseAsync()
+            .and_then(|request| request.get())
+            .map_err(|e| format!("Failed to toggle playback: {e}"))?;
+        if !accepted {
+            return Err("Media session rejected the playback command".into());
         }
+        Ok(if playing { "paused" } else { "playing" }.into())
     }
 
     #[tauri::command]
     pub fn media_next() {
-        println!("[Pulse Media] NEXT requested");
         if let Some(session) = get_current_session() {
-            match session.TrySkipNextAsync() {
-                Ok(future) => {
-                    if let Err(e) = future.get() {
-                        println!("[Pulse Media] Next failed: {:?}", e);
-                    } else {
-                        println!("[Pulse Media] Next command sent");
-                    }
-                }
-                Err(e) => println!("[Pulse Media] TrySkipNextAsync failed: {:?}", e),
+            if let Err(error) = session.TrySkipNextAsync().and_then(|request| request.get()) {
+                eprintln!("[Media] Next failed: {error}");
             }
         }
     }
 
     #[tauri::command]
     pub fn media_prev() {
-        println!("[Pulse Media] PREVIOUS requested");
         if let Some(session) = get_current_session() {
-            match session.TrySkipPreviousAsync() {
-                Ok(future) => {
-                    if let Err(e) = future.get() {
-                        println!("[Pulse Media] Previous failed: {:?}", e);
-                    } else {
-                        println!("[Pulse Media] Previous command sent");
-                    }
-                }
-                Err(e) => println!("[Pulse Media] TrySkipPreviousAsync failed: {:?}", e),
+            if let Err(error) = session
+                .TrySkipPreviousAsync()
+                .and_then(|request| request.get())
+            {
+                eprintln!("[Media] Previous failed: {error}");
             }
         }
-    }
-
-    #[tauri::command]
-    pub fn diagnose_media() {
-        println!("\n[Pulse Media Diagnostic]");
-        if let Some(session) = get_current_session() {
-            println!("Session: available");
-            println!(
-                "Source App: {:?}",
-                session.SourceAppUserModelId().unwrap_or_default()
-            );
-
-            if let Ok(info) = session.GetPlaybackInfo() {
-                if let Ok(status) = info.PlaybackStatus() {
-                    println!("Playback Status: {:?}", status);
-                }
-                if let Ok(controls) = info.Controls() {
-                    println!("Can Play: {:?}", controls.IsPlayEnabled().unwrap_or(false));
-                    println!(
-                        "Can Pause: {:?}",
-                        controls.IsPauseEnabled().unwrap_or(false)
-                    );
-                    println!(
-                        "Can Skip Next: {:?}",
-                        controls.IsNextEnabled().unwrap_or(false)
-                    );
-                    println!(
-                        "Can Skip Previous: {:?}",
-                        controls.IsPreviousEnabled().unwrap_or(false)
-                    );
-                }
-            }
-
-            if let Ok(timeline) = session.GetTimelineProperties() {
-                println!("\nTimeline:");
-                println!(
-                    "Position: {:?}",
-                    timeline.Position().unwrap_or_default().Duration
-                );
-                println!(
-                    "Start: {:?}",
-                    timeline.StartTime().unwrap_or_default().Duration
-                );
-                println!("End: {:?}", timeline.EndTime().unwrap_or_default().Duration);
-                if let Ok(last_updated) = timeline.LastUpdatedTime() {
-                    println!("Last Updated (Raw): {:?}", last_updated.UniversalTime);
-                    println!(
-                        "Last Updated (Unix ms): {:?}",
-                        winrt_datetime_to_unix_ms(&last_updated)
-                    );
-                }
-            }
-        } else {
-            println!("Session: unavailable");
-        }
-        println!("--------------------------\n");
     }
 
     pub fn start_media_listener(app: AppHandle) {
@@ -256,7 +224,6 @@ pub mod windows_media {
                 GlobalSystemMediaTransportControlsSessionManager,
                 CurrentSessionChangedEventArgs,
             >::new(move |_, _| {
-                println!("[Pulse Media] SessionChanged event received");
                 let _ = tx_session.send(());
                 Ok(())
             });
@@ -282,18 +249,12 @@ pub mod windows_media {
                     current_session = new_session;
 
                     if let Some(ref session) = current_session {
-                        println!(
-                            "[Pulse Media] Session connected to {:?}",
-                            session.SourceAppUserModelId().unwrap_or_default()
-                        );
-
                         let tx_media = tx.clone();
                         let _ = session.MediaPropertiesChanged(&TypedEventHandler::<
                             GlobalSystemMediaTransportControlsSession,
                             MediaPropertiesChangedEventArgs,
                         >::new(
                             move |_, _| {
-                                println!("[Pulse Media] MediaPropertiesChanged event received");
                                 let _ = tx_media.send(());
                                 Ok(())
                             },
@@ -305,7 +266,6 @@ pub mod windows_media {
                             PlaybackInfoChangedEventArgs,
                         >::new(
                             move |_, _| {
-                                println!("[Pulse Media] PlaybackInfoChanged event received");
                                 let _ = tx_playback.send(());
                                 Ok(())
                             },
@@ -317,7 +277,6 @@ pub mod windows_media {
                             TimelinePropertiesChangedEventArgs,
                         >::new(
                             move |_, _| {
-                                println!("[Pulse Media] TimelinePropertiesChanged event received");
                                 let _ = tx_timeline.send(());
                                 Ok(())
                             },
@@ -333,6 +292,8 @@ pub mod windows_media {
                     duration: 0,
                     position: 0,
                     playback_status: "Stopped".to_string(),
+                    source_id: String::new(),
+                    can_seek: false,
                     can_play: false,
                     can_pause: false,
                     can_skip_previous: false,
@@ -344,6 +305,10 @@ pub mod windows_media {
                 };
 
                 if let Some(ref session) = current_session {
+                    state.source_id = session
+                        .SourceAppUserModelId()
+                        .map(|id| id.to_string_lossy())
+                        .unwrap_or_default();
                     if let Ok(info) = session.GetPlaybackInfo() {
                         if let Ok(status) = info.PlaybackStatus() {
                             state.playback_status = match status.0 {
@@ -356,6 +321,7 @@ pub mod windows_media {
                             };
                         }
                         if let Ok(controls) = info.Controls() {
+                            state.can_seek = controls.IsPlaybackPositionEnabled().unwrap_or(false);
                             state.can_play = controls.IsPlayEnabled().unwrap_or(false);
                             state.can_pause = controls.IsPauseEnabled().unwrap_or(false);
                             state.can_skip_next = controls.IsNextEnabled().unwrap_or(false);
@@ -363,12 +329,19 @@ pub mod windows_media {
                         }
                     }
 
+                    let now_ms = state.timestamp;
                     if let Ok(timeline) = session.GetTimelineProperties() {
-                        state.position = timeline.Position().unwrap_or_default().Duration as u64;
-                        state.duration = timeline.EndTime().unwrap_or_default().Duration as u64;
+                        state.position =
+                            timeline.Position().unwrap_or_default().Duration.max(0) as u64;
+                        state.duration =
+                            timeline.EndTime().unwrap_or_default().Duration.max(0) as u64;
                         if let Ok(last_updated) = timeline.LastUpdatedTime() {
                             state.timestamp = winrt_datetime_to_unix_ms(&last_updated);
                         }
+                    }
+
+                    if expired_voice_note(&state, now_ms) {
+                        state.playback_status = "Stopped".into();
                     }
 
                     if let Ok(properties_future) = session.TryGetMediaPropertiesAsync() {
@@ -443,6 +416,8 @@ pub mod windows_media {
                         || last.playback_status != state.playback_status
                         || last.position != state.position
                         || last.duration != state.duration
+                        || last.source_id != state.source_id
+                        || last.can_seek != state.can_seek
                         || last.can_play != state.can_play
                         || last.can_pause != state.can_pause
                         || last.can_skip_next != state.can_skip_next
@@ -479,13 +454,16 @@ pub mod windows_media {
     }
 
     #[tauri::command]
+    pub fn media_seek(position: i64, source_id: String, title: String) -> Result<(), String> {
+        let _ = (position, source_id, title);
+        Err("Seeking unavailable".into())
+    }
+
+    #[tauri::command]
     pub fn media_next() {}
 
     #[tauri::command]
     pub fn media_prev() {}
-
-    #[tauri::command]
-    pub fn diagnose_media() {}
 
     pub fn start_media_listener(_app: AppHandle) {}
 }

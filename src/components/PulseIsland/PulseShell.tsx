@@ -1,3 +1,4 @@
+import { NOTCH_HEIGHT } from '../../layout/presentation';
 import { motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import React from "react";
 import { useEffect } from "react";
@@ -26,7 +27,7 @@ export function PulseShell({ children, width, height, borderRadius, onClick, onK
   const finalRadius = typeof borderRadius === 'number' ? `${borderRadius}px` : borderRadius;
   const isRetracted = presentationState === 'retracting' || presentationState === 'retracted';
   // Keep the retraction travel stable if the content mode changes mid-motion.
-  const retractDistance = 38;
+  const retractDistance = NOTCH_HEIGHT;
 
   const shellAnimation = {
     width,
@@ -116,9 +117,8 @@ export function PulseShell({ children, width, height, borderRadius, onClick, onK
         style={{
           transformOrigin: 'top center',
           borderRadius,
-          backgroundColor: 'rgba(20, 19, 20, 0.97)',
+          backgroundColor: '#19191b',
           border: '1px solid rgba(255, 255, 255, 0.09)',
-          backdropFilter: 'blur(20px) saturate(125%)',
           boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 12px 34px rgba(0, 0, 0, 0.32)',
           transition: 'border-radius 0.24s cubic-bezier(0.22, 1, 0.36, 1)',
         }}

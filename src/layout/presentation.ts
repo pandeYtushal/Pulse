@@ -1,3 +1,33 @@
+import { DEFAULT_SETTINGS } from '../settings/defaults.ts';
+
+export const NOTCH_HEIGHT = 32;
+export const MUSIC_HANDLE = { width: 96, height: 3 };
+export const PLAYER_HEIGHT = 190;
+
+export function musicRelease(distance: number, closing: boolean, moved: boolean) {
+  if (closing) return musicPull(distance, true).armed ? 'close' : 'cancel';
+  if (!moved && Math.abs(distance) < 4) return 'open';
+  return musicPull(distance, false).armed ? 'open' : 'cancel';
+}
+
+export function musicPull(distance: number, closing: boolean) {
+  const threshold = closing ? 26 : 52;
+  const fraction = Math.min(1, Math.max(0, distance / threshold));
+  const progress = closing ? 1 - fraction : fraction;
+  return {
+    armed: distance >= threshold,
+    height: Math.round(MUSIC_HANDLE.height + (PLAYER_HEIGHT - MUSIC_HANDLE.height) * progress),
+  };
+}
+
+const compactNotch = (width: number) => ({
+  width, height: NOTCH_HEIGHT, borderRadius: '0 0 13px 13px',
+});
+
+const expandedNotch = (height: number) => ({
+  width: 380, height, borderRadius: '0 0 20px 20px',
+});
+
 export interface PresentationDimensions {
   width: number;
   height: number;
@@ -15,60 +45,40 @@ export function getPresentationLayout(
   mode: string,
   notificationCount = 0,
   downloadCount = 0,
+  musicWidth = DEFAULT_SETTINGS.musicWidth,
 ): PresentationLayout {
   let shell: PresentationDimensions;
 
   switch (mode) {
     case 'expanded-music':
-      shell = { width: 380, height: 256, borderRadius: 24 };
+      shell = expandedNotch(PLAYER_HEIGHT);
       break;
     case 'expanded-notification':
-      shell = {
-        width: 360,
-        height: notificationCount > 1 ? Math.min(96 + notificationCount * 56, 320) : 168,
-        borderRadius: 24,
-      };
+      shell = expandedNotch(notificationCount > 1 ? Math.min(96 + notificationCount * 56, 320) : 168);
       break;
     case 'expanded-download':
-      shell = {
-        width: 360,
-        height: downloadCount > 1 ? Math.min(96 + downloadCount * 72, 320) : 168,
-        borderRadius: 24,
-      };
+      shell = expandedNotch(downloadCount > 1 ? Math.min(96 + downloadCount * 84, 320) : 200);
       break;
     case 'expanded-hardware':
-      shell = { width: 320, height: 112, borderRadius: 24 };
+      shell = expandedNotch(112);
       break;
     case 'expanded-clipboard':
-      shell = { width: 300, height: 104, borderRadius: 24 };
+      shell = expandedNotch(104);
       break;
     case 'settings':
       shell = { width: 660, height: 500, borderRadius: 20 };
       break;
-    case 'idle':
-      // The shell is a small top-edge reveal target and is hidden until hover.
-      shell = { width: 136, height: 32, borderRadius: 16 };
-      break;
     case 'music':
-      shell = { width: 268, height: 38, borderRadius: '0 0 19px 19px' };
-      break;
     case 'notification':
-      shell = { width: 350, height: 54, borderRadius: 27 };
-      break;
     case 'download':
-      shell = { width: 340, height: 54, borderRadius: 27 };
-      break;
     case 'hardware-alert':
-      shell = { width: 300, height: 54, borderRadius: 27 };
-      break;
     case 'clipboard':
-      shell = { width: 224, height: 52, borderRadius: 26 };
-      break;
     case 'system-activity':
-      shell = { width: 300, height: 54, borderRadius: 27 };
+      shell = compactNotch(Math.min(380, Math.max(220, musicWidth)));
       break;
     default:
-      shell = { width: 136, height: 32, borderRadius: 16 };
+      // Keep the idle reveal target small.
+      shell = compactNotch(136);
   }
 
   return {
@@ -79,10 +89,10 @@ export function getPresentationLayout(
       ? {
           width: shell.width,
           height: shell.height,
-          pointerWidth: 18,
-          pointerHeight: 20,
-          pointerOffsetX: (shell.width - 18) / 2,
-          pointerOffsetY: 8,
+          pointerWidth: MUSIC_HANDLE.width,
+          pointerHeight: MUSIC_HANDLE.height,
+          pointerOffsetX: (shell.width - MUSIC_HANDLE.width) / 2,
+          pointerOffsetY: 0,
         }
       : {
           width: shell.width,

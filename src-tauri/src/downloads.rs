@@ -6,6 +6,27 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::time::sleep;
 
+static BRIDGE_READY: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn bridge_ready() -> bool {
+    BRIDGE_READY.load(Ordering::Acquire)
+}
+
+#[tauri::command]
+pub fn open_downloads_folder(app: AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let folder = app
+        .path()
+        .download_dir()
+        .map_err(|_| "Downloads unavailable")?;
+    std::process::Command::new("explorer.exe")
+        .arg(folder)
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "Could not open Downloads".into())
+}
+
 static BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -118,12 +139,15 @@ pub fn init(app_handle: AppHandle) {
             if let Ok(address) = listener.local_addr() {
                 println!("[Download] bridge listening on {address}");
             }
+            BRIDGE_READY.store(true, Ordering::Release);
             let server = axum::serve(listener, app.clone()).with_graceful_shutdown(async {
                 while !crate::APP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed) {
                     sleep(Duration::from_millis(250)).await;
                 }
             });
-            if let Err(error) = server.await {
+            let result = server.await;
+            BRIDGE_READY.store(false, Ordering::Release);
+            if let Err(error) = result {
                 eprintln!("[Download] bridge stopped; retrying in 5 seconds: {error}");
                 sleep(Duration::from_secs(5)).await;
             }

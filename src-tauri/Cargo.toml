@@ -1,15 +1,11 @@
 [package]
 name = "pulse"
-version = "1.0.4"
+version = "1.0.5"
 description = "A quiet system layer for Windows, bringing media, notifications, and system activity into one compact surface."
 edition = "2021"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+# Use distinct library and executable names on Windows.
 name = "tauri_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
@@ -46,7 +42,6 @@ features = [
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Threading",
-    "Win32_Storage_Packaging_Appx",
     "Win32_Foundation",
     "Win32_System_Power",
     "Win32_UI_Controls",
@@ -61,8 +56,6 @@ features = [
     "Win32_Security",
 ]
 
-
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
 lto = true

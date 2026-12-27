@@ -17,24 +17,21 @@ export function TrackInfo({ title, artist, expanded = false }: TrackInfoProps) {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: pulseMotion.timing.normal, ease: pulseMotion.contentTransition.ease }}
-          className="flex flex-col min-w-0 w-full"
+          className={expanded ? "flex flex-col min-w-0 w-full" : "flex items-baseline gap-[9px] min-w-0 w-full"}
         >
-          <motion.span
-            layout
-            className="font-medium text-[rgba(255,255,255,0.95)] truncate block leading-tight"
-            animate={{ fontSize: expanded ? "18px" : "12.5px" }}
-            transition={pulseMotion.spring}
-          >
-            {title || "Unknown Title"}
-          </motion.span>
-          <motion.span
-            layout
-            className="text-[rgba(255,255,255,0.45)] truncate block leading-tight mt-[1px]"
-            animate={{ fontSize: expanded ? "13px" : "10.5px" }}
-            transition={pulseMotion.spring}
-          >
-            {artist || "Unknown Artist"}
-          </motion.span>
+          {expanded ? (
+            <>
+              <strong className="truncate text-[17px] font-semibold leading-[22px]">{title || "Unknown Title"}</strong>
+              <span className="truncate text-[13px] leading-[18px] text-white/75">{artist || "Unknown Artist"}</span>
+            </>
+          ) : (
+            <>
+              <strong className="truncate text-[12px] font-semibold leading-[17px]" style={{ maxWidth: artist ? "64%" : "100%" }}>
+                {title || "Unknown Title"}
+              </strong>
+              {artist && <span className="min-w-0 flex-1 truncate notch-detail">{artist}</span>}
+            </>
+          )}
         </motion.div>
       </AnimatePresence>
     </div>

@@ -8,7 +8,7 @@ import { Progress } from "./Progress";
 import { MediaState, usePulseStore } from "../../store/pulseStore";
 import { useSetting } from "../../settings/store";
 import { pulseMotion } from "../../utils/motion";
-import { getMediaPlaybackPhase } from "../../utils/mediaPlayback";
+import { getMediaPlaybackPhase, mediaSource } from "../../utils/mediaPlayback";
 
 interface MusicContentProps {
   media: MediaState;
@@ -31,8 +31,7 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
     unavailable: 'Status unavailable',
   }[playbackPhase];
 
-  // MusicContent renders the compact pill while resting and expands to the
-  // complete playback center when opened.
+  const source = mediaSource(media.source_id);
 
   const privacyTitle = (() => {
     if (!privacyActive) return '';
@@ -68,42 +67,35 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
       className="flex w-full h-full relative box-border"
       animate={{
         flexDirection: isExpanded ? "column" : "row",
-        alignItems: isExpanded ? "center" : "center",
+        alignItems: "center",
         justifyContent: isExpanded ? "flex-start" : "space-between",
-        padding: isExpanded ? "16px" : "0 10px 0 8px",
-        gap: isExpanded ? "10px" : "8px",
+        padding: isExpanded ? "16px 20px" : "0 12px 0 16px",
+        gap: isExpanded ? "7px" : "8px",
       }}
       transition={pulseMotion.spring}
     >
-      <motion.div layout className="flex items-center gap-[8px] w-full flex-1 min-w-0" style={{ justifyContent: isExpanded ? "center" : "flex-start" }}>
+      <div data-push-player={isExpanded || undefined} className={isExpanded ? "flex items-center gap-3 w-full touch-none cursor-grab active:cursor-grabbing [&_img]:pointer-events-none" : "flex items-center gap-2 flex-1 min-w-0"}>
+        <AlbumArt src={media.album_art} size={isExpanded ? 60 : 20} expanded={isExpanded} chrome={source === "Google Chrome"} />
+        <div className="flex-1 min-w-0 text-left">
+          <TrackInfo title={media.title || (media.playback_status === 'Playing' ? 'Media playing' : '')} artist={media.artist || ""} expanded={isExpanded} />
+          {isExpanded && (
+            <span className="mt-1 block truncate text-[11px] leading-[15px] text-white/60" aria-live="polite">
+              {playbackLabel} · {source}
+            </span>
+          )}
+        </div>
         {isExpanded && (
-          <motion.button
+          <button
             type="button"
             aria-label="Open Pulse settings"
             title="Settings"
             onClick={(e) => { e.stopPropagation(); setMode('settings'); }}
-            className="absolute right-4 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-white/10 hover:text-white/85"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/65 transition-colors hover:bg-white/10 hover:text-white"
           >
-            <Settings size={15} aria-hidden="true" />
-          </motion.button>
+            <Settings size={17} aria-hidden="true" />
+          </button>
         )}
-        <AlbumArt src={media.album_art} size={isExpanded ? 56 : 22} expanded={isExpanded} />
-
-        {!isExpanded && (
-          <div className="flex-1 min-w-0 flex items-center h-full">
-                <TrackInfo title={media.title || (media.playback_status === 'Playing' ? 'Media playing' : '')} artist={media.artist || ""} expanded={false} />
-          </div>
-        )}
-      </motion.div>
-
-      {isExpanded && (
-        <motion.div layout className="w-full text-center">
-          <TrackInfo title={media.title || (media.playback_status === 'Playing' ? 'Media playing' : '')} artist={media.artist || ""} expanded={true} />
-          <span className="mt-1 inline-block text-[9px] font-medium uppercase tracking-[0.16em] text-white/40" aria-live="polite">
-            {playbackLabel}
-          </span>
-        </motion.div>
-      )}
+      </div>
 
       {!isExpanded && (
         <motion.div layout className="flex-shrink-0 flex items-center gap-2 pr-1">
@@ -111,7 +103,7 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
             type="button"
             aria-label={media.playback_status === "Playing" ? "Pause playback" : "Start playback"}
             onClick={handlePlayPause}
-            className={`w-[22px] h-4 flex items-center justify-end overflow-hidden cursor-pointer transition-opacity ${isHovered ? 'opacity-100' : 'opacity-85'}`}
+            className={`w-[26px] h-6 flex items-center justify-end overflow-hidden cursor-pointer transition-opacity ${isHovered ? 'opacity-100' : 'opacity-85'}`}
           >
             <MiniVisualizer playbackStatus={media.playback_status} />
           </motion.button>
@@ -154,9 +146,9 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 3 }}
             transition={{ duration: pulseMotion.timing.normal, ease: pulseMotion.contentTransition.ease }}
-            className="flex flex-col w-full gap-2 mt-auto"
+            className="flex flex-col w-full gap-1 mt-auto"
           >
-            <Progress media={media} />
+            <Progress key={JSON.stringify([media.source_id, media.title, media.artist, media.can_seek])} media={media} />
 
             <div className="flex items-center justify-center gap-7">
               <motion.button
@@ -174,7 +166,7 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
                 aria-label={media.playback_status === "Playing" ? "Pause playback" : "Start playback"}
                 aria-pressed={media.playback_status === "Playing"}
                 onClick={handlePlayPause}
-                className={`flex items-center justify-center w-10 h-10 rounded-full bg-[#e55249] text-[#190d0c] transition-colors ${media.can_play || media.can_pause ? 'hover:bg-[#f06b61]' : 'opacity-50'}`}
+                className={`flex items-center justify-center w-10 h-10 rounded-full bg-[#f1f0ed] text-[#19191b] transition-colors ${media.can_play || media.can_pause ? 'hover:bg-[#bbd0fa]' : 'opacity-50'}`}
               >
                 {media.playback_status === "Playing" ? (
                   <Pause size={20} className="fill-current" aria-hidden="true" />
@@ -196,8 +188,8 @@ export function MusicContent({ media, mode, isHovered = false }: MusicContentPro
             <AnimatePresence>
               {privacyActive && cameraMicEnabled && (
                 <div
-                  className="absolute right-5 bottom-5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 backdrop-blur-md"
-                  title={privacyTitle}
+                  className="absolute right-3 bottom-6 flex items-center gap-1 px-1.5 py-1 rounded-full bg-white/5 border border-white/10 backdrop-blur-md"
+                  role="img" aria-label={privacyTitle} title={privacyTitle}
                 >
                   {privacy.camera_active && (
                     <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse" />

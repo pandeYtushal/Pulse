@@ -10,6 +10,8 @@ export interface MediaState {
   duration: number;
   position: number;
   playback_status: string;
+  source_id?: string;
+  can_seek?: boolean;
   can_play: boolean;
   can_pause: boolean;
   can_skip_previous: boolean;
@@ -118,6 +120,7 @@ interface PulseStore {
   notificationHistory: PulseNotification[];
   sensitiveApps: string[];
   privacy: PrivacyState;
+  collapsePanel: () => void;
   setNotificationsEnabled: (enabled: boolean) => void;
   setShowNotificationContent: (enabled: boolean) => void;
   setNotificationHistoryEnabled: (enabled: boolean) => void;
@@ -164,12 +167,21 @@ export const usePulseStore = create<PulseStore>((set) => {
   notificationHistory: readNotificationHistory(),
   sensitiveApps: ['WhatsApp', 'WhatsApp Beta', 'Telegram', 'Signal', 'Google Pay', 'Paytm', 'Banking', 'Password'],
   privacy: { microphone_active: false, camera_active: false, active_apps: [] },
+  collapsePanel: () => set(state => {
+    if (!state.mode.startsWith('expanded-') && state.mode !== 'settings') return state;
+    if (state.notifications.length) return { mode: 'notification' };
+    if (state.mode === 'expanded-hardware' && state.hardwareAlert) return { mode: 'hardware-alert' };
+    if (state.mode === 'expanded-clipboard' && state.clipboardData) return { mode: 'clipboard' };
+    if (state.downloads.length || state.completedDownload) return { mode: 'download' };
+    return { mode: hasMediaToResume(state.media) ? 'music' : 'idle' };
+  }),
   setNotificationsEnabled: (enabled) => set({ notificationsEnabled: enabled }),
   setShowNotificationContent: (enabled) => set((state) => {
     if (enabled) return { showNotificationContent: true };
     const notificationHistory = state.notificationHistory.map((item) => ({ ...item, title: 'Notification', body: '', icon: undefined }));
     writeNotificationHistory(notificationHistory);
-    return { showNotificationContent: false, notificationHistory };
+    return { showNotificationContent: false, notificationHistory,
+      notifications: state.notifications.map(item => ({ ...item, title: 'Notification', body: '' })) };
   }),
   setNotificationHistoryEnabled: (enabled) => set(() => {
     if (enabled) return { notificationHistoryEnabled: true };

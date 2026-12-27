@@ -110,6 +110,7 @@ pub fn run() {
                                     let _ = window.set_focus();
                                     let _ = app.emit("tray-event", "show");
                                 } else {
+                                    let _ = window.set_focus();
                                     let _ = app.emit("tray-event", "toggle");
                                 }
                             }
@@ -119,6 +120,8 @@ pub fn run() {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            downloads::bridge_ready,
+            downloads::open_downloads_folder,
             window::set_hit_region,
             window::set_retraction_enabled,
             window::force_position_pulse,
@@ -131,14 +134,12 @@ pub fn run() {
             set_system_activity_options,
             get_privacy_state,
             media::windows_media::media_toggle,
+            media::windows_media::media_seek,
             media::windows_media::media_next,
             media::windows_media::media_prev,
-            media::windows_media::diagnose_media,
             notifications::windows_notifications::check_notification_permission,
             notifications::windows_notifications::request_notification_permission,
             notifications::windows_notifications::open_notification_settings,
-            notifications::windows_notifications::check_notification_diagnostics,
-            notifications::windows_notifications::check_package_identity,
         ])
         .setup(|app| {
             // Set up system tray
@@ -174,11 +175,10 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(window) = app.get_webview_window("main") {
-                            if !window.is_visible().unwrap_or(false) {
-                                crate::window::position_pulse(&window);
-                                let _ = window.show();
-                                let _ = app.emit("tray-event", "show");
-                            }
+                            crate::window::position_pulse(&window);
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                            let _ = app.emit("tray-event", "show");
                         }
                     }
                     "hide" => {
@@ -196,18 +196,15 @@ pub fn run() {
                                 let _ = window.set_focus();
                                 let _ = app.emit("tray-event", "show");
                             } else {
+                                let _ = window.set_focus();
                                 let _ = app.emit("tray-event", "toggle");
                             }
                         }
                     }
                     "settings" | "onboarding" => {
                         if let Some(window) = app.get_webview_window("main") {
-                            if !window.is_visible().unwrap_or(false) {
-                                crate::window::position_pulse(&window);
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                                let _ = app.emit("tray-event", "show");
-                            }
+                            let _ = window.show();
+                            let _ = window.set_focus();
                         }
                         let _ = app.emit("tray-event", event.id.as_ref());
                     }
@@ -237,6 +234,8 @@ pub fn run() {
                 pointer_offset_x: 0.0,
                 pointer_offset_y: 0.0,
                 retraction_enabled: false,
+                passive: true,
+                manual_only: true,
             })));
 
             // Position Pulse at its compact ambient bounds before frontend

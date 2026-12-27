@@ -1,3 +1,5 @@
+import { notificationsQuiet } from '../../settings/activity';
+import { useSettingsStore } from '../../settings/store';
 import { listen } from '@tauri-apps/api/event';
 import { pulseEventBus } from '../events/bus';
 import { EventType } from '../events/types';
@@ -11,26 +13,30 @@ export class NotificationProvider {
 
   public start() {
     if (this.unlistenPromise) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     this.stopped = false;
     this.checkPermission();
 
-    this.unlistenPromise = listen<PulseNotification>('pulse://notification', (event) => {
+    this.unlistenPromise = listen<PulseNotification & { gmailSource?: boolean }>('pulse://notification', (event) => {
       const store = usePulseStore.getState();
-      if (!store.notificationsEnabled) return; // Completely drop if disabled
+      if (this.stopped || !store.notificationsEnabled || notificationsQuiet(useSettingsStore.getState().settings)) return;
 
-      let notif = event.payload;
+      const { gmailSource, ...original } = event.payload;
+      let notif = gmailSource ? { ...original, appName: 'Gmail' } : original;
       
       // Notification identity comes from the OS. Content equality is not identity:
       // repeated messages in the same app/conversation are separate notifications.
       // Privacy Filter BEFORE emitting to the Event Bus.
       const isSensitiveApp = store.sensitiveApps.some(app => 
-        notif.appName.toLowerCase().includes(app.toLowerCase())
+        [original.appName, notif.appName].some(name => name.toLowerCase().includes(app.toLowerCase()))
       );
 
       if (!store.showNotificationContent || isSensitiveApp) {
         notif = {
           ...notif,
-          body: "New message"
+          title: "Notification",
+          body: ""
         };
       }
 

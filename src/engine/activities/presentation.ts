@@ -26,12 +26,7 @@ class PresentationManager {
     if (store.clipboardData?.id !== id) return;
     store.setClipboardData(null);
     if (store.mode === 'clipboard' || store.mode === 'expanded-clipboard') {
-      const current = usePulseStore.getState();
-      if (current.notifications.length > 0) current.setMode('notification');
-      else if (current.hardwareAlert) current.setMode('hardware-alert');
-      else if (current.completedDownload || current.downloads.length > 0) current.setMode('download');
-      else if (current.media?.playback_status === 'Playing' || (current.media?.playback_status !== 'Closed' && !!current.media?.title)) current.setMode('music');
-      else current.setMode('idle');
+      store.setMode(this.currentUnderlyingMode());
     }
   }
 
@@ -67,24 +62,22 @@ class PresentationManager {
       return;
     }
 
-    // Is the user actively interacting? (expanded modes except maybe notifications that auto-expanded)
+    // Queue alerts during interaction. An expired player must release its queued alerts.
     const isInteracting = currentMode.startsWith('expanded-') && currentMode !== 'expanded-notification';
 
-    if (isInteracting && priority !== 'CRITICAL') {
-      // QUEUE or UPDATE_BACKGROUND
+    const playerEnded = currentMode === 'expanded-music' && activity.type === ActivityType.MEDIA
+      && activity.state === ActivityState.STOPPED;
+    if (isInteracting && !playerEnded && priority !== 'CRITICAL') {
       this.updateBackgroundState(activity);
       return;
     }
 
-    // SHOW_NOW or UPDATE_CURRENT
     this.presentActivity(activity);
   }
 
   private updateBackgroundState(activity: PulseActivity) {
     const store = usePulseStore.getState();
-    
-    // Even if we don't switch the UI, we must update the underlying data model
-    // so it's ready if the user switches to it.
+
     if (activity.type === ActivityType.MEDIA) {
       if (activity.state === ActivityState.STOPPED) {
         store.setMedia(null);
@@ -113,13 +106,12 @@ class PresentationManager {
       if (activity.state === ActivityState.COMPLETED) eventTypeStr = 'completed';
       if (activity.state === ActivityState.FAILED) eventTypeStr = 'failed';
       if (activity.state === ActivityState.CANCELED) eventTypeStr = 'canceled';
-      
+
       store.updateDownload(activity.payload, eventTypeStr);
-      
+
     } else if (activity.type === ActivityType.POWER) {
       store.setHardwareAlert({ type: 'battery', data: activity.payload });
-      
-      // Auto-dismiss the alert after 4 seconds (like an iOS charging notification)
+
       if (this.hardwareAlertTimer) clearTimeout(this.hardwareAlertTimer);
       this.hardwareAlertTimer = setTimeout(() => {
         this.hardwareAlertTimer = null;
@@ -148,28 +140,21 @@ class PresentationManager {
       return;
     }
 
-    // First update the data model
     this.updateBackgroundState(activity);
 
-    // Then decide if we need to switch the visual mode
     if (activity.type === ActivityType.POWER && activity.state === ActivityState.ACTIVE) {
       store.setMode('hardware-alert');
     } else if (activity.type === ActivityType.NOTIFICATION && activity.state === ActivityState.PENDING) {
-      // Only switch if we aren't already looking at it, AND the user isn't actively interacting
       const isInteracting = store.mode.startsWith('expanded-') || store.mode === 'settings';
       if (!store.mode.includes('notification') && !isInteracting) {
         store.setMode('notification');
       }
-    } else if (activity.type === ActivityType.DOWNLOAD &&
-      ([ActivityState.COMPLETED, ActivityState.FAILED, ActivityState.CANCELED] as ActivityState[]).includes(activity.state)) {
-      // Terminal downloads are removed in updateBackgroundState.
     } else if (activity.type === ActivityType.MEDIA) {
-      // If idle and media starts playing, show it
       if (store.mode === 'idle' && (activity.state === ActivityState.ACTIVE || activity.state === ActivityState.UPDATED)) {
         store.setMode('music');
       } else if (activity.state === ActivityState.STOPPED) {
         if (store.mode === 'music' || store.mode === 'expanded-music') {
-          store.setMode('idle');
+          store.setMode(this.currentUnderlyingMode());
         }
       }
     }

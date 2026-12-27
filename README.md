@@ -10,9 +10,9 @@ Pulse can show Windows media sessions and playback controls, notification activi
 
 Pulse also reads Windows camera and microphone usage state to display an indicator. It does not capture audio or video. See [PRIVACY.md](PRIVACY.md) for data handling, including the browser extension's access to web notifications.
 
-## Screenshots
+## Using Pulse
 
-No product screenshots are included yet. The website will use real application captures when they are available.
+Press **Ctrl + Alt + P** or use the tray menu to open Pulse. When music is playing, click the top-edge handle or pull it down to reach playback controls. In the Control Center, choose a display, adjust the notch and set notification quiet hours.
 
 ## Installation
 

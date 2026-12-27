@@ -47,9 +47,6 @@ export class ClipboardProvider {
         fileCount: payload.fileCount,
         durationMs: settings.clipboardDuration,
       };
-      if (import.meta.env.DEV) {
-        console.debug(`[Clipboard] change detected kind=${payload.kind}`);
-      }
       pulseEventBus.emit({
         id: `clipboard-${payload.sequence}`,
         type: EventType.CLIPBOARD_CHANGED,

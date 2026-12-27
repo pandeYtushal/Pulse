@@ -1,5 +1,6 @@
-import { motion } from "framer-motion";
-import { useState, useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { playbackTicks } from "../../utils/mediaPlayback";
+import { useState, useEffect, useRef } from "react";
 
 import { MediaState } from "../../store/pulseStore";
 
@@ -15,60 +16,70 @@ function formatTime(ticks: number) {
 }
 
 export function Progress({ media }: ProgressProps) {
-  const [isHovered, setIsHovered] = useState(false);
-  const [displayedPosition, setDisplayedPosition] = useState(media.position);
+  const dragging = useRef(false);
+  const request = useRef(0);
+  const [draft, setDraft] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const playing = media.playback_status === "Playing";
+  const enabled = !!media.source_id && media.can_seek && media.duration > 0;
 
   useEffect(() => {
-    let animationFrameId: number;
-    const updateProgress = () => {
-      if (media.playback_status === "Playing") {
-        const now = Date.now();
-        const elapsedMs = Math.max(0, now - media.timestamp);
-        const elapsedUnits = elapsedMs * 10000; 
-        const newPos = Math.min(media.position + elapsedUnits, media.duration);
-        setDisplayedPosition(newPos);
-        animationFrameId = requestAnimationFrame(updateProgress);
-      } else {
-        setDisplayedPosition(media.position);
-      }
-    };
-    updateProgress();
-    return () => {
-      if (animationFrameId) cancelAnimationFrame(animationFrameId);
-    };
-  }, [media]);
+    if (!playing || !media.duration) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(timer);
+  }, [playing, media.duration]);
 
-  // Ensure we don't go over 100% due to interpolation lag
-  const safePosition = Math.min(displayedPosition, media.duration);
-  const progressPercent = media.duration > 0 ? (safePosition / media.duration) * 100 : 0;
+  const current = playbackTicks(media.position, media.duration, playing ? now - media.timestamp : 0);
+  const value = draft ?? current;
+  const ticksPerSecond = 10_000_000;
+  const seek = async (ticks: number) => {
+    if (!enabled) return;
+    const id = ++request.current;
+    setFailed(false);
+    try {
+      await invoke("media_seek", { position: Math.round(ticks), sourceId: media.source_id, title: media.title ?? "" });
+    } catch {
+      if (id === request.current) setFailed(true);
+    }
+  };
 
   return (
-    <div className="w-full flex flex-col gap-1.5 mt-2">
-      <div 
-        className="w-full h-1 bg-white/20 rounded-full relative cursor-pointer flex items-center"
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
-      >
-        <motion.div
-          className="absolute left-0 h-full bg-[#e55249] rounded-full"
-          animate={{ width: `${progressPercent}%` }}
-          transition={{ duration: 0.1, ease: "linear" }}
-        />
-        <motion.div
-          className="absolute w-2 h-2 bg-[#f3b0aa] rounded-full shadow-sm"
-          animate={{ 
-            left: `calc(${progressPercent}% - 4px)`,
-            scale: isHovered ? 1.5 : 1
-          }}
-          transition={{
-            left: { duration: 0.1, ease: "linear" },
-            scale: { duration: 0.2, ease: "easeOut" }
-          }}
-        />
-      </div>
-      <div className="flex justify-between items-center text-[10px] text-white/50 font-medium px-0.5">
-        <span>{formatTime(safePosition)}</span>
-        <span>-{formatTime(media.duration - safePosition)}</span>
+    <div className="w-full" onClick={event => event.stopPropagation()}>
+      <input
+        type="range"
+        className="pulse-timeline"
+        style={{ "--played": (media.duration ? 100 * value / media.duration : 0) + "%" } as React.CSSProperties}
+        aria-label="Playback position"
+        aria-valuetext={formatTime(value) + " of " + formatTime(media.duration)}
+        min={0}
+        max={media.duration / ticksPerSecond}
+        step={1}
+        value={value / ticksPerSecond}
+        disabled={!enabled}
+        onPointerDown={event => {
+          if (event.button !== 0) return;
+          dragging.current = true;
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onChange={event => {
+          const ticks = event.currentTarget.valueAsNumber * ticksPerSecond;
+          if (dragging.current) setDraft(ticks);
+          else void seek(ticks);
+        }}
+        onPointerUp={event => {
+          if (!dragging.current) return;
+          dragging.current = false;
+          setDraft(null);
+          void seek(event.currentTarget.valueAsNumber * ticksPerSecond);
+        }}
+        onLostPointerCapture={() => { dragging.current = false; setDraft(null); }}
+      />
+      <div className="flex justify-between text-[12px] text-white/70 tabular-nums">
+        <span>{formatTime(value)}</span>
+        <span role="status">{!enabled ? "Seek unavailable" : failed ? "Could not seek" : ""}</span>
+        <span>-{formatTime(media.duration - value)}</span>
       </div>
     </div>
   );

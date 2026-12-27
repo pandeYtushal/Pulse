@@ -1,9 +1,10 @@
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { usePulseStore } from "../store/pulseStore";
-import { getPresentationLayout } from "../layout/presentation";
+import { useMusicPull } from "../hooks/useMusicPull";
+import { getPresentationLayout, MUSIC_HANDLE, PLAYER_HEIGHT } from "../layout/presentation";
 import { PulseShell } from "./PulseIsland/PulseShell";
 import { MusicContent } from "./MusicContent";
 import { NotificationContent } from "./NotificationContent";
@@ -14,7 +15,7 @@ import { Bluetooth, Cable, Camera, Headphones } from "lucide-react";
 import { SettingsPanel } from "./SettingsPanel";
 import { useSetting } from "../settings/store";
 
-import { useNotificationTimer } from '../hooks/useNotificationTimer';
+import { dismissNotification, useNotificationTimer } from '../hooks/useNotificationTimer';
 import { pulseEngine } from '../engine';
 
 interface PulseIslandProps {
@@ -25,7 +26,7 @@ interface PulseIslandProps {
 type PulsePresentationState = 'visible' | 'retracting' | 'retracted' | 'returning';
 
 export default function PulseIsland({ windowShown, revealToken }: PulseIslandProps) {
-  useNotificationTimer();
+  useNotificationTimer(windowShown);
 
   useEffect(() => {
     pulseEngine.start();
@@ -43,13 +44,14 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
   const clipboardData = usePulseStore(state => state.clipboardData);
   const systemActivity = usePulseStore(state => state.systemActivity);
   const setMode = usePulseStore(state => state.setMode);
-  const clearNotifications = usePulseStore(state => state.clearNotifications);
+  const clearNotifications = () => notifications.forEach(item => dismissNotification(item.id));
 
-  const sensitiveApps = usePulseStore(state => state.sensitiveApps);
   const showNotificationContent = usePulseStore(state => state.showNotificationContent);
   const privacy = usePulseStore(state => state.privacy);
   const privacyActive = privacy?.microphone_active || privacy?.camera_active;
   const cameraMicEnabled = useSetting('cameraMicIndicator') ?? true;
+  const hoverReveal = useSetting('hoverReveal');
+  const musicWidth = useSetting('musicWidth');
   const position = useSetting('position');
   const privacyIndicatorVisible = Boolean(privacyActive && cameraMicEnabled);
   const horizontalAlignment = position.horizontal === 'left' ? 'justify-start' : position.horizontal === 'right' ? 'justify-end' : 'justify-center';
@@ -103,15 +105,7 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        const state = usePulseStore.getState();
-        if (state.mode === 'expanded-music') {
-          state.setMode(state.notifications.length > 0 ? 'notification' : (state.downloads.length > 0 ? 'download' : 'music'));
-        }
-        if (state.mode === 'expanded-notification') state.clearNotifications();
-        if (state.mode === 'expanded-download') {
-          state.setMode(state.notifications.length > 0 ? 'notification' : 'download');
-        }
-        if (state.mode === 'settings') state.setMode('idle');
+        usePulseStore.getState().collapsePanel();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
@@ -123,7 +117,8 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
   const isExpanded = mode.startsWith('expanded-') || mode === 'settings';
 
   useEffect(() => {
-    if (!isExpanded) {
+    if (isExpanded) pulseRef.current?.querySelector<HTMLElement>('[aria-label="Pulse status panel"]')?.focus({ preventScroll: true });
+    if (!isExpanded || mode === 'settings' || mode === 'expanded-notification') {
       return;
     }
 
@@ -150,15 +145,7 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
         const COLLAPSE_DISTANCE = 100;
 
         if (distance > COLLAPSE_DISTANCE) {
-          const state = usePulseStore.getState();
-          if (state.mode === 'expanded-music') {
-            state.setMode(state.notifications.length > 0 ? 'notification' : (state.downloads.length > 0 ? 'download' : 'music'));
-          }
-          if (state.mode === 'expanded-notification') state.clearNotifications();
-          if (state.mode === 'expanded-download') {
-            state.setMode(state.notifications.length > 0 ? 'notification' : 'download');
-          }
-          if (state.mode === 'settings') state.setMode('idle');
+          if (!pulseRef.current.matches(':has(:focus-visible)')) usePulseStore.getState().collapsePanel();
         }
       });
     };
@@ -166,15 +153,7 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
     const handlePointerLeave = (e: PointerEvent) => {
       // If a button is held (dragging), do not collapse — pointer may leave window during drag
       if (e.buttons !== 0) return;
-      const state = usePulseStore.getState();
-      if (state.mode === 'expanded-music') {
-        state.setMode(state.notifications.length > 0 ? 'notification' : (state.downloads.length > 0 ? 'download' : 'music'));
-      }
-      if (state.mode === 'expanded-notification') state.clearNotifications();
-      if (state.mode === 'expanded-download') {
-        state.setMode(state.notifications.length > 0 ? 'notification' : 'download');
-      }
-      if (state.mode === 'settings') state.setMode('idle');
+      if (!pulseRef.current?.matches(':has(:focus-visible)')) usePulseStore.getState().collapsePanel();
     };
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -194,11 +173,7 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
     else if (mode === 'download') setMode('expanded-download');
     else if (mode === 'hardware-alert') setMode('expanded-hardware');
     else if (mode === 'clipboard') setMode('expanded-clipboard');
-    else if (mode === 'expanded-music') setMode(notifications.length > 0 ? 'notification' : (downloads.length > 0 ? 'download' : 'music'));
-    else if (mode === 'expanded-notification') setMode('notification');
-    else if (mode === 'expanded-download') setMode('download');
-    else if (mode === 'expanded-hardware') setMode('hardware-alert');
-    else if (mode === 'expanded-clipboard') setMode('clipboard');
+    else if (isExpanded) usePulseStore.getState().collapsePanel();
   };
 
   const handleShellKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -217,16 +192,20 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
   };
 
   const currentNotification = notifications[0];
-  const showPreview = currentNotification
-    ? (showNotificationContent && !sensitiveApps.includes(currentNotification.appName))
-    : false;
+  const showPreview = showNotificationContent;
 
-  const layout = getPresentationLayout(mode, notifications.length, downloads.length);
+  const layout = getPresentationLayout(mode, notifications.length, downloads.length, musicWidth);
   const variants = layout.shell;
+  const { pull, handlers } = useMusicPull(mode);
+  const reduced = useReducedMotion();
+  const pullingDown = mode === 'music' && !!pull;
+  const showLine = mode === 'music' && (presentationState === 'retracting' || presentationState === 'retracted');
+  // Prepare room before pointer capture. The hit area stays limited to the line.
+  const nativeHeight = pullingDown || (mode === 'music' && edgeHovered) ? PLAYER_HEIGHT : layout.hitRegion.height;
   const hasMediaToShow = media
     && media.playback_status !== 'Closed'
     && (!!media.title || media.playback_status === 'Playing');
-  const mainStateVisible = (mode === 'idle' && (edgeHovered || privacyIndicatorVisible))
+  const mainStateVisible = (mode === 'idle' && ((hoverReveal && edgeHovered) || privacyIndicatorVisible))
     || mode === 'music'
     || mode === 'expanded-music';
 
@@ -234,7 +213,8 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
     const revision = ++nativeLayoutRevision.current;
     const applyLayout = async () => {
       try {
-        await invoke('set_hit_region', layout.hitRegion);
+        if (nativeLayoutRevision.current !== revision) return;
+        await invoke('set_hit_region', { ...layout.hitRegion, height: nativeHeight, passive: mode === 'idle' || mode === 'music', manualOnly: mode === 'idle' && !hoverReveal });
         if (nativeLayoutRevision.current !== revision) return;
         await invoke('set_retraction_enabled', { enabled: layout.retractionEnabled });
       } catch (error) {
@@ -246,8 +226,9 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
       if (nativeLayoutRevision.current === revision) nativeLayoutRevision.current += 1;
     };
   }, [
+    mode, hoverReveal,
     layout.hitRegion.width,
-    layout.hitRegion.height,
+    nativeHeight,
     layout.hitRegion.pointerWidth,
     layout.hitRegion.pointerHeight,
     layout.hitRegion.pointerOffsetX,
@@ -265,10 +246,15 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
 
   return (
     <div className={`w-full h-full flex ${horizontalAlignment} items-start pt-0 pointer-events-none`}>
-      <div ref={pulseRef} className="pointer-events-auto">
+      <span className="sr-only" role="status">{mode === 'notification' ? currentNotification?.appName + ' notification' : mode === 'download' && completedDownload ? 'Download finished' : privacyIndicatorVisible ? privacyTitle : ''}</span>
+      <div ref={pulseRef} {...handlers} className="relative pointer-events-auto">
+        <div style={pull ? {
+          height: pull.height, overflow: 'hidden', borderRadius: '0 0 16px 16px',
+          pointerEvents: 'none',
+        } : undefined}>
         <PulseShell
           width={variants.width}
-          height={variants.height}
+          height={pullingDown ? PLAYER_HEIGHT : variants.height}
           borderRadius={variants.borderRadius}
           onClick={handleToggleExpand}
           onKeyDown={handleShellKeyDown}
@@ -277,8 +263,8 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
           onContextMenu={handleContextMenu}
           windowShown={windowShown}
           revealToken={revealToken}
-          ambientVisible={mode !== 'idle' || edgeHovered || privacyIndicatorVisible}
-          presentationState={presentationState}
+          ambientVisible={mode !== 'idle' || (hoverReveal && edgeHovered) || privacyIndicatorVisible}
+          presentationState={pull || (mode !== 'music' && mode.startsWith('expanded-')) ? 'visible' : presentationState}
           onPresentationAnimationComplete={handlePresentationAnimationComplete}
         >
           {/* Main State Layer - Always mounted underneath */}
@@ -290,7 +276,7 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
           >
             {hasMediaToShow ? (
               <div className="w-full h-full pointer-events-auto" role="region" aria-label={`Now playing: ${media.title || 'Media playing'}`}>
-                <MusicContent media={media} mode={mode} isHovered={isHovered} />
+                <MusicContent media={media} mode={pullingDown ? 'expanded-music' : mode} isHovered={isHovered} />
               </div>
             ) : (
               <div className="w-full h-full relative">
@@ -342,7 +328,10 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
           </div>
 
           {/* Temporary Activity / Overlay Layer */}
-          <div className="absolute inset-0 z-10 pointer-events-none">
+          <div
+            className="absolute inset-0 z-10 pointer-events-none"
+            style={{ right: privacyActive && cameraMicEnabled && mode !== 'settings' ? 32 : 0 }}
+          >
             <AnimatePresence mode="sync" initial={false}>
               {(mode === "notification" || mode === "expanded-notification") && notifications.length > 0 && (
                 <motion.div key="notification-container" className="absolute inset-0 w-full h-full pointer-events-auto" initial={{ opacity: 0, y: -3 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 2, pointerEvents: 'none' }} transition={{ duration: 0.18, ease: 'easeOut' }}>
@@ -383,7 +372,7 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
               )}
 
               {mode === 'system-activity' && systemActivity && (
-                <motion.div key="system-activity" className="absolute inset-0 w-full h-full flex items-center justify-center gap-2.5 text-white/90 text-[13px] font-medium pointer-events-auto" initial={{ opacity: 0, y: -3 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 2, pointerEvents: 'none' }} transition={{ duration: 0.18 }} aria-live="polite">
+                <motion.div key="system-activity" className="absolute inset-0 w-full h-full flex items-center px-4 gap-2 text-white/90 text-[12px] font-semibold [&>svg]:shrink-0 pointer-events-auto" initial={{ opacity: 0, y: -3 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 2, pointerEvents: 'none' }} transition={{ duration: 0.18 }} aria-live="polite">
                   {systemActivity.kind === 'bluetooth' && systemActivity.deviceClass === 'audio'
                     ? <Headphones size={16} className="text-white/75" />
                     : systemActivity.kind === 'bluetooth'
@@ -391,9 +380,14 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
                       : systemActivity.kind === 'usb'
                         ? <Cable size={16} className="text-white/65" />
                         : <Camera size={16} className="text-white/65" />}
-                  <span className="truncate max-w-[245px]">
-                    {systemActivity.kind === 'screenshot' ? 'Screenshot captured' : `${systemActivity.deviceName || (systemActivity.kind === 'bluetooth' ? 'Bluetooth device' : 'USB device')} ${systemActivity.action === 'disconnected' ? 'disconnected' : 'connected'}`}
-                  </span>
+                  {systemActivity.kind === 'screenshot' ? 'Screenshot captured' : <>
+                    <span className="truncate">
+                      {systemActivity.deviceName || (systemActivity.kind === 'bluetooth' ? 'Bluetooth device' : 'USB device')}
+                    </span>
+                    <span className="notch-detail shrink-0">
+                      {systemActivity.action === 'disconnected' ? 'Disconnected' : 'Connected'}
+                    </span>
+                  </>}
                 </motion.div>
               )}
 
@@ -408,14 +402,14 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
                   style={{ pointerEvents: 'auto' }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <SettingsPanel onClose={() => setMode('idle')} />
+                  <SettingsPanel onClose={() => usePulseStore.getState().collapsePanel()} />
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
 
-          {/* Global Privacy Indicator for non-idle modes (music, notifications, downloads, etc.) */}
-          {mode !== 'idle' && mode !== 'settings' && privacyActive && cameraMicEnabled && (
+          {/* Temporary activities reserve space for privacy dots. Music has its own indicators. */}
+          {mode !== 'idle' && mode !== 'settings' && mode !== 'expanded-music' && mode !== 'music' && privacyActive && cameraMicEnabled && (
             <div
               className="absolute right-3.5 top-1/2 -translate-y-1/2 z-30 flex items-center gap-1.5 pointer-events-auto"
               title={privacyTitle}
@@ -439,6 +433,26 @@ export default function PulseIsland({ windowShown, revealToken }: PulseIslandPro
             </div>
           )}
         </PulseShell>
+        </div>
+        {(mode === 'music' || pull) && (
+          <motion.button
+            data-music-handle
+            type="button"
+            aria-label="Open music player"
+            title="Click or pull down to open Pulse"
+            tabIndex={mode === 'music' ? 0 : -1}
+            onClick={() => { if (mode === 'music') setMode('expanded-music'); }}
+            className="absolute left-1/2 z-40 cursor-pointer touch-none rounded-full"
+            style={{
+              width: MUSIC_HANDLE.width, height: MUSIC_HANDLE.height,
+              marginLeft: -MUSIC_HANDLE.width / 2, top: (pull?.height ?? MUSIC_HANDLE.height) - MUSIC_HANDLE.height,
+              backgroundColor: privacyIndicatorVisible ? '#6ee7b7' : pull && !pull.armed ? '#93959c' : '#bbd0fa',
+            }}
+            initial={false}
+            animate={{ opacity: showLine || pull ? 1 : 0 }}
+            transition={{ duration: reduced || pull ? 0 : 0.1 }}
+          />
+        )}
       </div>
     </div>
   );

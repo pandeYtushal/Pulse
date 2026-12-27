@@ -2,6 +2,14 @@
 
 Changes for each release will be documented here. Version 1.0.0 was published with application metadata 0.1.0; version 1.0.1 corrected the version mismatch.
 
+## [1.0.5] - 2026-12-27
+
+- Open the compact player from its top-edge handle or press Ctrl + Alt + P. Adjust the notch for each display in the redesigned Control Center.
+- Group and snooze notifications, set quiet hours and control message previews.
+- Recover missed Windows notification events and accept browser alerts without Gmail metadata.
+- Clear expired WhatsApp voice notes when Windows keeps reporting playback past the end.
+- Try seven activities in the website's interactive preview.
+
 ## [1.0.4] - 2026-12-01
 
 ### Fixed

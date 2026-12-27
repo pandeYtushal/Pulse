@@ -39,8 +39,8 @@ function App() {
   }, [isLoaded, notificationsEnabled, showNotificationPreview, notificationHistory]);
 
   useEffect(() => {
-    if (!isLoaded) return;
-    invoke('set_retraction_enabled', { enabled: !onboardingVisible }).catch((error) => {
+    if (!isLoaded || !onboardingVisible) return;
+    invoke('set_retraction_enabled', { enabled: false }).catch((error) => {
       console.warn('[Pulse Startup] Could not update top-edge interaction:', error);
     });
   }, [isLoaded, onboardingVisible]);
@@ -84,7 +84,7 @@ function App() {
   // Keep the Windows Run registration synchronized with the persisted choice,
   // and wait until onboarding is finished before applying its default.
   useEffect(() => {
-    if (!isLoaded || !hasCompletedOnboarding) return;
+    if (import.meta.env.DEV || !isLoaded || !hasCompletedOnboarding) return;
     invoke(startWithWindows ? 'enable_autostart' : 'disable_autostart').catch((error) => {
       console.warn('[Pulse Startup] Could not update Windows startup setting:', error);
     });
@@ -94,38 +94,35 @@ function App() {
     const unlisten = listen<string>('tray-event', (event) => {
       const state = usePulseStore.getState();
       const mode = state.mode;
-      const notifications = state.notifications;
+
 
       switch (event.payload) {
+        case 'settings':
+          setWindowShown(true);
+          setMode('settings');
+          break;
+        case 'toggle':
         case 'show':
           setWindowShown(true);
           setRevealToken(token => token + 1);
-          break;
-        case 'hide':
-          setWindowShown(false);
-          break;
-        case 'toggle':
-          if (mode === 'idle') setMode('settings');
+          if (event.payload === 'show' && (mode.startsWith('expanded-') || mode === 'settings')) break;
+          if (mode === 'idle' || mode === 'system-activity') setMode('settings');
           else if (mode === 'music') setMode('expanded-music');
           else if (mode === 'notification') setMode('expanded-notification');
           else if (mode === 'download') setMode('expanded-download');
           else if (mode === 'hardware-alert') setMode('expanded-hardware');
           else if (mode === 'clipboard') setMode('expanded-clipboard');
-          else if (mode === 'expanded-music') setMode(notifications.length > 0 ? 'notification' : (state.downloads.length ? 'download' : 'music'));
-          else if (mode === 'expanded-notification') setMode('notification');
-          else if (mode === 'expanded-download') setMode('download');
-          else if (mode === 'expanded-hardware') setMode('hardware-alert');
-          else if (mode === 'expanded-clipboard') setMode('clipboard');
-          else if (mode === 'settings') setMode('idle');
+          else state.collapsePanel();
           break;
-        case 'settings':
-          setMode('settings');
+        case 'hide':
+          setWindowShown(false);
           break;
         case 'pause_notifs':
           setSetting('notificationsEnabled', !state.notificationsEnabled);
           state.setNotificationsEnabled(!state.notificationsEnabled);
           break;
         case 'onboarding':
+          setWindowShown(true);
           setShowOnboarding(true);
           break;
       }

@@ -1,68 +1,39 @@
-import { motion, AnimatePresence } from "framer-motion";
-import { MessageCircle, Mail, Calendar, Image as ImageIcon } from "lucide-react";
-import { pulseMotion } from "../../utils/motion";
+import { useState } from 'react';
+import { Bell, Calendar, Cloud, Globe, Image, Mail, MessageCircle, Music, ShieldCheck, Video } from 'lucide-react';
+import { localNotificationIcon, notificationIconKind } from '../../utils/notificationIcon';
+
+const symbols = {
+  mail: Mail, calendar: Calendar, meeting: Video, chat: MessageCircle,
+  browser: Globe, music: Music, security: ShieldCheck, photo: Image, cloud: Cloud, other: Bell,
+};
 
 interface NotificationIconProps {
   appName: string;
   icon?: string;
-  count?: number;
-  size?: number;
+  size: number;
 }
 
-export function NotificationIcon({ appName, icon, count, size = 32 }: NotificationIconProps) {
-  const lower = appName.toLowerCase();
-  
-  let FallbackIcon = MessageCircle;
-  if (lower.includes("mail") || lower.includes("outlook")) FallbackIcon = Mail;
-  else if (lower.includes("calendar")) FallbackIcon = Calendar;
-  else if (lower.includes("photos") || lower.includes("instagram")) FallbackIcon = ImageIcon;
+export function NotificationIcon({ appName, icon, size }: NotificationIconProps) {
+  const [failed, setFailed] = useState<string>();
+  const kind = notificationIconKind(appName);
+  const src = localNotificationIcon(icon);
+  const Icon = kind === 'gmail' ? Mail : symbols[kind];
 
   return (
-    <motion.div
-      layout
-      className="relative flex-shrink-0"
-      animate={{ width: size, height: size }}
-      transition={pulseMotion.spring}
-    >
-      <motion.div
-        layout
-        className="absolute inset-0 flex items-center justify-center bg-[#a83a34] overflow-hidden shadow-inner border border-white/10"
-        animate={{
-          borderRadius: size > 32 ? 12 : 999, // circle when small, rounded rect when large
-        }}
-        transition={pulseMotion.spring}
-      >
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={icon || appName}
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            transition={{ duration: pulseMotion.timing.fast }}
-            className="absolute inset-0 w-full h-full flex items-center justify-center"
-          >
-            {icon ? (
-              <img src={icon} className="w-full h-full object-cover" />
-            ) : (
-              <FallbackIcon size={size * 0.45} className="text-white" />
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </motion.div>
-
-      <AnimatePresence>
-        {count && count > 1 && (
-          <motion.div
-            key="count"
-            initial={{ opacity: 0, scale: 0 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0 }}
-            className="absolute -top-1 -right-1.5 bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full border border-[rgba(20,20,22,1)] z-10 shadow-sm flex items-center justify-center"
-          >
-            {count}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
+    <span aria-hidden="true" className="grid shrink-0 place-items-center overflow-hidden rounded-md bg-white/5" style={{ width: size, height: size }}>
+      {kind === 'gmail' ? (
+        <svg viewBox="0 0 24 20" width={size - 2}>
+          <path fill="#4285f4" d="M0 5h5v14H2a2 2 0 0 1-2-2Z" />
+          <path fill="#34a853" d="M19 5h5v12a2 2 0 0 1-2 2h-3Z" />
+          <path fill="#ea4335" d="M5 2l7 5.25L19 2v6l-7 5.25L5 8Z" />
+          <path fill="#c5221f" d="M0 4.25V3a2.5 2.5 0 0 1 4-2l1 1v6Z" />
+          <path fill="#fbbc04" d="M24 4.25V3a2.5 2.5 0 0 0-4-2l-1 1v6Z" />
+        </svg>
+      ) : src && src !== failed ? (
+        <img alt="" src={src} className="h-full w-full object-contain" onError={() => setFailed(src)} />
+      ) : (
+        <Icon size={size * 0.78} className="text-[#bbd0fa]" />
+      )}
+    </span>
   );
 }

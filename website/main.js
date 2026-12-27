@@ -1,8 +1,4 @@
-/**
- * Pulse — Interactive Engine & Site Controller
- * Clean, authentic interactions without artificial AI colors.
- * Dynamic island simulation, background atmosphere switcher, and release config.
- */
+// Navigation, release links and page interactions.
 
 (() => {
   'use strict';
@@ -81,121 +77,11 @@
   const releaseStatus = document.getElementById('release-status');
   const downloadStatus = document.getElementById('download-status');
   if (WINDOWS_RELEASE_AVAILABLE) {
-    if (releaseStatus) releaseStatus.textContent = 'Pulse v1.0.3 · Native Windows 64-bit installer';
-    if (downloadStatus) downloadStatus.textContent = 'Windows installer · v1.0.3 stable';
+    if (releaseStatus) releaseStatus.textContent = 'Pulse ' + window.PULSE_SITE_URLS.VERSION + ' · Windows x64 installer';
+    if (downloadStatus) downloadStatus.textContent = 'Windows installer · ' + window.PULSE_SITE_URLS.VERSION;
   } else {
     if (releaseStatus) releaseStatus.textContent = 'Windows installer will be available with the next public release.';
     if (downloadStatus) downloadStatus.textContent = 'Build from source on GitHub';
-  }
-
-  // ─── 2. Real Photography Background Switcher ──────────────────────
-  const heroSection = document.getElementById('hero');
-  const bgBtns = document.querySelectorAll('[data-hero-bg]');
-  bgBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const targetBg = btn.dataset.heroBg;
-      bgBtns.forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-
-      if (heroSection) {
-        heroSection.classList.toggle('bg-temple', targetBg === 'temple');
-      }
-    });
-  });
-
-  // ─── 3. Interactive Living Pulse Island Simulator ─────────────────
-  const island = document.getElementById('pulse-island');
-  const modeTabs = document.querySelectorAll('[data-sim-mode]');
-  const playPauseBtn = document.getElementById('sim-play-pause');
-  const eqBars = document.querySelectorAll('.sim-eq-bar');
-  const islandStates = document.querySelectorAll('.island-state');
-
-  let currentMode = 'media';
-  let isPlaying = true;
-
-  function setSimMode(mode) {
-    currentMode = mode;
-
-    modeTabs.forEach((tab) => {
-      const active = tab.dataset.simMode === mode;
-      tab.classList.toggle('active', active);
-      tab.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
-
-    islandStates.forEach((state) => {
-      const active = state.dataset.state === mode;
-      state.classList.toggle('active', active);
-      state.hidden = !active;
-    });
-
-    if (island) {
-      island.dataset.activeMode = mode;
-      island.classList.remove('mode-media', 'mode-notification', 'mode-hardware', 'mode-privacy', 'mode-download');
-      island.classList.add(`mode-${mode}`);
-    }
-  }
-
-  modeTabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      setSimMode(tab.dataset.simMode);
-    });
-  });
-
-  const prevBtn = document.getElementById('sim-prev-track');
-  const nextBtn = document.getElementById('sim-next-track');
-  const trackTitleEl = document.querySelector('.island-track-title');
-  const trackArtistEl = document.querySelector('.island-track-artist');
-
-  const tracks = [
-    { title: 'Stargazing', artist: 'Travis Scott · Spotify' },
-    { title: 'Midnight City', artist: 'M83 · Apple Music' },
-    { title: 'After Hours', artist: 'The Weeknd · YouTube Music' },
-  ];
-  let currentTrackIdx = 0;
-
-  const switchTrack = (dir) => {
-    currentTrackIdx = (currentTrackIdx + dir + tracks.length) % tracks.length;
-    if (trackTitleEl) trackTitleEl.textContent = tracks[currentTrackIdx].title;
-    if (trackArtistEl) trackArtistEl.textContent = tracks[currentTrackIdx].artist;
-  };
-
-  if (prevBtn) {
-    prevBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      switchTrack(-1);
-    });
-  }
-  if (nextBtn) {
-    nextBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      switchTrack(1);
-    });
-  }
-
-  if (playPauseBtn) {
-    playPauseBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      isPlaying = !isPlaying;
-      playPauseBtn.setAttribute('aria-label', isPlaying ? 'Pause' : 'Play');
-      const icon = playPauseBtn.querySelector('.play-icon');
-      if (icon) {
-        icon.innerHTML = isPlaying
-          ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.5"/><rect x="14" y="4" width="4" height="16" rx="1.5"/></svg>'
-          : '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5.5v13a1 1 0 0 0 1.55.83l10-6.5a1 1 0 0 0 0-1.66l-10-6.5A1 1 0 0 0 7 5.5z"/></svg>';
-      }
-
-      eqBars.forEach((bar) => {
-        bar.style.animationPlayState = isPlaying ? 'running' : 'paused';
-      });
-    });
-  }
-
-  if (island) {
-    island.addEventListener('click', () => {
-      const modes = ['media', 'notification', 'hardware', 'privacy', 'download'];
-      const nextIdx = (modes.indexOf(currentMode) + 1) % modes.length;
-      setSimMode(modes[nextIdx]);
-    });
   }
 
   // ─── 4. Code Copy Buttons ─────────────────────────────────────────
@@ -311,10 +197,10 @@
         }
       });
     },
-    { threshold: 0.1 }
+    { threshold: 0 }
   );
 
   document.querySelectorAll('.reveal').forEach((el) => revealObserver.observe(el));
 
-  setSimMode('media');
+
 })();

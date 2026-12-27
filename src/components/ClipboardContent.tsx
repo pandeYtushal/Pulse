@@ -25,31 +25,28 @@ export function ClipboardContent({ data, mode }: ClipboardContentProps) {
       layout
       className="flex w-full h-full box-border items-center cursor-default"
       animate={{
-        flexDirection: isExpanded ? 'column' : 'row',
-        justifyContent: isExpanded ? 'center' : 'flex-start',
         padding: isExpanded ? '20px' : '0 16px',
-        gap: isExpanded ? '12px' : '10px',
+        gap: isExpanded ? 14 : 8,
       }}
       transition={pulseMotion.spring}
     >
       <motion.div
         layout
-        className="flex items-center justify-center rounded-xl bg-[#e55249]/15 text-[#f07a70] shrink-0"
-        animate={{ width: isExpanded ? 48 : 30, height: isExpanded ? 48 : 30 }}
+        className="flex items-center justify-center rounded-md bg-white/5 text-[#bbd0fa] shrink-0"
+        animate={{ width: isExpanded ? 44 : 20, height: isExpanded ? 44 : 20 }}
       >
         <Icon size={isExpanded ? 21 : 15} />
       </motion.div>
       <motion.div
         layout
-        className="flex flex-col min-w-0"
-        style={{ alignItems: isExpanded ? 'center' : 'flex-start' }}
+        className={isExpanded ? "flex flex-col min-w-0" : "flex items-center gap-2 min-w-0"}
       >
-        <motion.span className={`text-white font-medium tracking-wide ${isExpanded ? 'text-[13px]' : 'text-[12px] truncate'}`}>
+        <motion.span className={`text-white font-semibold shrink-0 ${isExpanded ? 'text-[13px]' : 'text-[12px] truncate'}`}>
           {label}
         </motion.span>
         {data.preview && (
           <motion.span
-            className={`text-white/45 mt-0.5 max-w-full ${isExpanded ? 'text-[12px] text-center' : 'text-[10px] truncate'}`}
+            className={`max-w-full ${isExpanded ? 'mt-1 text-white/75 text-[12px] break-all line-clamp-3' : 'notch-detail truncate'}`}
             aria-label="Temporary clipboard preview"
           >
             “{data.preview}”

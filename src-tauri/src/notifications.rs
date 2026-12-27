@@ -10,9 +10,21 @@ use tauri::{AppHandle, Emitter};
 pub struct PulseNotification {
     pub id: String,
     pub app_name: String,
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub gmail_source: bool,
     pub title: String,
     pub body: String,
     pub timestamp: u64,
+}
+
+#[test]
+fn browser_notifications_accept_extension_payload() {
+    let event: PulseNotification = serde_json::from_value(serde_json::json!({
+        "id": "123", "appName": "Browser", "title": "Update", "body": "", "timestamp": 123
+    }))
+    .unwrap();
+    assert!(!event.gmail_source);
 }
 
 #[cfg(windows)]
@@ -98,86 +110,6 @@ pub mod windows_notifications {
             .spawn();
     }
 
-    #[tauri::command]
-    pub fn check_notification_diagnostics() {
-        println!("[Pulse] --- check_notification_diagnostics ---");
-        match UserNotificationListener::Current() {
-            Ok(listener) => {
-                println!("[Pulse] UserNotificationListener::Current() -> OK");
-                match listener.GetAccessStatus() {
-                    Ok(status) => println!("[Pulse] GetAccessStatus() -> {:?}", status),
-                    Err(e) => println!("[Pulse] GetAccessStatus() failed: {:?}", e),
-                }
-                match listener.GetNotificationsAsync(NotificationKinds::Toast) {
-                    Ok(future) => match future.get() {
-                        Ok(notifs) => println!(
-                            "[Pulse] GetNotificationsAsync count: {}",
-                            notifs.Size().unwrap_or(0)
-                        ),
-                        Err(e) => println!("[Pulse] GetNotificationsAsync.get() failed: {:?}", e),
-                    },
-                    Err(e) => println!("[Pulse] GetNotificationsAsync failed: {:?}", e),
-                }
-            }
-            Err(e) => println!(
-                "[Pulse] UserNotificationListener::Current() failed: {:?}",
-                e
-            ),
-        }
-    }
-
-    #[tauri::command]
-    pub fn check_package_identity() {
-        println!("[Pulse] Package identity diagnostic");
-        if let Ok(exe) = std::env::current_exe() {
-            println!("[Pulse] Executable path: {}", exe.display());
-        }
-
-        unsafe {
-            use windows::core::PWSTR;
-            use windows::Win32::Foundation::{
-                APPMODEL_ERROR_NO_PACKAGE, ERROR_INSUFFICIENT_BUFFER,
-            };
-            use windows::Win32::Storage::Packaging::Appx::{
-                GetCurrentPackageFamilyName, GetCurrentPackageFullName,
-            };
-
-            let mut length: u32 = 0;
-            let err = GetCurrentPackageFullName(&mut length, PWSTR(std::ptr::null_mut()));
-
-            if err == APPMODEL_ERROR_NO_PACKAGE {
-                println!("[Pulse] Has package identity: NO (APPMODEL_ERROR_NO_PACKAGE)");
-            } else if err == ERROR_INSUFFICIENT_BUFFER {
-                println!("[Pulse] Has package identity: YES");
-
-                let mut buffer = vec![0u16; length as usize];
-                let err2 = GetCurrentPackageFullName(&mut length, PWSTR(buffer.as_mut_ptr()));
-                if err2.is_ok() {
-                    let name = String::from_utf16_lossy(&buffer[..((length - 1) as usize)]);
-                    println!("[Pulse] Package full name: {}", name);
-                } else {
-                    println!("[Pulse] Failed to read Package full name: {:?}", err2);
-                }
-
-                let mut fam_length: u32 = 0;
-                let fam_err =
-                    GetCurrentPackageFamilyName(&mut fam_length, PWSTR(std::ptr::null_mut()));
-                if fam_err == ERROR_INSUFFICIENT_BUFFER {
-                    let mut fam_buffer = vec![0u16; fam_length as usize];
-                    if GetCurrentPackageFamilyName(&mut fam_length, PWSTR(fam_buffer.as_mut_ptr()))
-                        .is_ok()
-                    {
-                        let fam_name =
-                            String::from_utf16_lossy(&fam_buffer[..((fam_length - 1) as usize)]);
-                        println!("[Pulse] Package family name: {}", fam_name);
-                    }
-                }
-            } else {
-                println!("[Pulse] Has package identity: ERROR {:?}", err);
-            }
-        }
-    }
-
     pub fn start_notification_listener(app: AppHandle) {
         println!("[Pulse] Notification service starting");
 
@@ -239,107 +171,32 @@ pub mod windows_notifications {
                     }
                 }
 
-                // Prefer Windows' notification change event over polling the
-                // entire notification center every second. Keep the existing
-                // snapshot poll as a compatibility fallback if registration is
-                // unavailable for this Windows session.
-                let callback_seen = std::sync::Arc::new(std::sync::Mutex::new(recent_seen.clone()));
-                let callback_app = app_clone.clone();
+                // Serialize snapshots on this worker. Reconcile periodically
+                // even when Windows accepts registration but misses callbacks.
+                let (wake, changes) = std::sync::mpsc::sync_channel(1);
                 let handler = TypedEventHandler::<
                     UserNotificationListener,
                     UserNotificationChangedEventArgs,
-                >::new(move |sender, _args| {
-                    let Some(sender) = sender.as_ref() else {
-                        return Ok(());
-                    };
-                    let Ok(future) = sender.GetNotificationsAsync(NotificationKinds::Toast) else {
-                        return Ok(());
-                    };
-                    let Ok(notifications) = future.get() else {
-                        return Ok(());
-                    };
-                    let mut current_fingerprints = std::collections::HashSet::new();
-                    let mut new_notifications = Vec::new();
-                    let Ok(mut seen) = callback_seen.lock() else {
-                        return Ok(());
-                    };
-
-                    for i in 0..notifications.Size().unwrap_or(0) {
-                        let Ok(notif) = notifications.GetAt(i) else {
-                            continue;
-                        };
-                        let Ok(id) = notif.Id() else { continue };
-                        let app_name = extract_app_name(&notif);
-                        let title = extract_title(&notif);
-                        let body = extract_body(&notif);
-                        let mut hasher = DefaultHasher::new();
-                        id.hash(&mut hasher);
-                        app_name.hash(&mut hasher);
-                        title.hash(&mut hasher);
-                        body.hash(&mut hasher);
-                        let fingerprint = hasher.finish();
-                        current_fingerprints.insert(fingerprint);
-                        if !seen.contains(&fingerprint) {
-                            new_notifications.push(PulseNotification {
-                                id: id.to_string(),
-                                app_name,
-                                title,
-                                body,
-                                timestamp: SystemTime::now()
-                                    .duration_since(UNIX_EPOCH)
-                                    .unwrap_or_default()
-                                    .as_millis() as u64,
-                            });
-                        }
-                    }
-
-                    *seen = current_fingerprints;
-                    drop(seen);
-                    for notification in new_notifications {
-                        // Never log app names, titles, or notification bodies.
-                        let _ = callback_app.emit("pulse://notification", notification);
-                    }
+                >::new(move |_, _| {
+                    let _ = wake.try_send(());
                     Ok(())
                 });
-
-                if let Ok(event_token) = listener.NotificationChanged(&handler) {
-                    println!("[Notification] change listener ready");
-                    let mut healthy = true;
-                    let mut health_check = 0;
-                    while !crate::APP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed) {
-                        thread::sleep(std::time::Duration::from_secs(1));
-                        health_check += 1;
-                        if health_check >= 5 {
-                            health_check = 0;
-                            if listener.GetAccessStatus().is_err() {
-                                healthy = false;
-                                break;
-                            }
-                        }
-                    }
-                    let _ = listener.RemoveNotificationChanged(event_token);
-                    if crate::APP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed) {
-                        break;
-                    }
-                    if !healthy {
-                        eprintln!("[Notification] listener lost; retrying");
-                        thread::sleep(std::time::Duration::from_secs(3));
-                        continue;
-                    }
-                }
-                eprintln!("[Notification] change event unavailable; using snapshot fallback");
-
+                let token = listener.NotificationChanged(&handler).ok();
+                let interval = std::time::Duration::from_secs(if token.is_some() { 3 } else { 1 });
                 let mut consecutive_failures = 0;
                 while !crate::APP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed) {
-                    thread::sleep(std::time::Duration::from_millis(1000));
-
+                    if !matches!(
+                        listener.GetAccessStatus(),
+                        Ok(UserNotificationListenerAccessStatus::Allowed)
+                    ) {
+                        break;
+                    }
                     match listener.GetNotificationsAsync(NotificationKinds::Toast) {
                         Ok(notifications_future) => {
                             match notifications_future.get() {
                                 Ok(notifications) => {
                                     consecutive_failures = 0;
                                     let size = notifications.Size().unwrap_or(0);
-                                    // println!("[Pulse] Windows notification count: {}", size);
 
                                     let mut current_fingerprints = std::collections::HashSet::new();
 
@@ -360,10 +217,11 @@ pub mod windows_notifications {
                                                 current_fingerprints.insert(fingerprint);
 
                                                 if !recent_seen.contains(&fingerprint) {
-                                                    println!("[Pulse] New notification detected");
                                                     // Never log app names, titles, or notification bodies.
 
-                                                    let p_notif = PulseNotification {
+                                                    let mut p_notif = PulseNotification {
+                                                        icon: None,
+                                                        gmail_source: false,
                                                         id: id.to_string(),
                                                         app_name,
                                                         title,
@@ -375,6 +233,7 @@ pub mod windows_notifications {
                                                             as u64,
                                                     };
 
+                                                    enrich(&notif, &mut p_notif);
                                                     let _ = app_clone
                                                         .emit("pulse://notification", p_notif);
                                                 }
@@ -401,12 +260,106 @@ pub mod windows_notifications {
                         eprintln!("[Notification] restarting listener after repeated failures");
                         break;
                     }
+                    let _ = changes.recv_timeout(interval);
+                }
+                if let Some(token) = token {
+                    let _ = listener.RemoveNotificationChanged(token);
                 }
                 if !crate::APP_SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed) {
                     thread::sleep(std::time::Duration::from_secs(3));
                 }
             }
         });
+    }
+
+    fn gmail_origin(value: &str) -> bool {
+        matches!(
+            value.trim().to_ascii_lowercase().trim_end_matches('/'),
+            "mail.google.com" | "https://mail.google.com"
+        )
+    }
+
+    #[test]
+    fn gmail_requires_an_exact_origin() {
+        assert!(gmail_origin("https://mail.google.com/"));
+        assert!(gmail_origin("MAIL.GOOGLE.COM"));
+        assert!(!gmail_origin("mail.google.com.example.org"));
+        assert!(!gmail_origin("Message from mail.google.com"));
+    }
+
+    // Use only attribution metadata, never a sender, subject, or message body.
+    fn gmail_attribution(notif: &windows::UI::Notifications::UserNotification) -> Option<bool> {
+        let texts = notif
+            .Notification()
+            .ok()?
+            .Visual()
+            .ok()?
+            .Bindings()
+            .ok()?
+            .GetAt(0)
+            .ok()?
+            .GetTextElements()
+            .ok()?;
+        for index in 0..texts.Size().ok()? {
+            let text = texts.GetAt(index).ok()?;
+            let placement = text.Hints().and_then(|h| h.Lookup(&"placement".into()));
+            if placement.is_ok_and(|p| p.to_string_lossy().eq_ignore_ascii_case("attribution")) {
+                return Some(gmail_origin(&text.Text().ok()?.to_string_lossy()));
+            }
+        }
+        None
+    }
+
+    fn enrich(notif: &windows::UI::Notifications::UserNotification, event: &mut PulseNotification) {
+        event.gmail_source = match event.app_name.to_ascii_lowercase().as_str() {
+            "gmail" => true,
+            "google chrome" | "chrome" | "microsoft edge" | "firefox" | "mozilla firefox"
+            | "brave" => gmail_attribution(notif).unwrap_or(false),
+            _ => gmail_origin(&event.app_name),
+        };
+        if !event.gmail_source {
+            event.icon = app_logo(notif);
+        }
+    }
+
+    // Request the application's local logo, not a toast image or contact photo.
+    fn app_logo(notif: &windows::UI::Notifications::UserNotification) -> Option<String> {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use windows::{Foundation::Size, Storage::Streams::DataReader};
+        let logo = notif
+            .AppInfo()
+            .ok()?
+            .DisplayInfo()
+            .ok()?
+            .GetLogo(Size {
+                Width: 48.,
+                Height: 48.,
+            })
+            .ok()?;
+        let stream = logo.OpenReadAsync().ok()?.get().ok()?;
+        let size = stream.Size().ok()?;
+        if !(1..=65536).contains(&size) {
+            return None;
+        }
+        let reader = DataReader::CreateDataReader(&stream).ok()?;
+        if reader.LoadAsync(size as u32).ok()?.get().ok()? != size as u32 {
+            return None;
+        }
+        let mut bytes = vec![0; size as usize];
+        reader.ReadBytes(&mut bytes).ok()?;
+        let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            "png"
+        } else if bytes.starts_with(&[255, 216, 255]) {
+            "jpeg"
+        } else if bytes.starts_with(&[0, 0, 1, 0]) {
+            "x-icon"
+        } else {
+            return None;
+        };
+        Some(format!(
+            "data:image/{mime};base64,{}",
+            STANDARD.encode(bytes)
+        ))
     }
 
     fn extract_app_name(notif: &windows::UI::Notifications::UserNotification) -> String {
@@ -479,12 +432,6 @@ pub mod windows_notifications {
 
     #[tauri::command]
     pub fn open_notification_settings() {}
-
-    #[tauri::command]
-    pub fn check_notification_diagnostics() {}
-
-    #[tauri::command]
-    pub fn check_package_identity() {}
 
     pub fn start_notification_listener(_app: AppHandle) {}
 }

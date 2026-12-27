@@ -25,7 +25,10 @@ jobs:
         run: npm ci
 
       - name: Validate landing-page JavaScript
-        run: node --check website/main.js
+        run: |
+          node --check website/main.js
+          node --check website/preview.js
+          node --check website/config.js
 
       - name: Typecheck frontend
         run: npm run typecheck

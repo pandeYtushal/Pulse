@@ -4,36 +4,33 @@ import { pulseEventBus } from '../engine/events/bus';
 import { EventType } from '../engine/events/types';
 import { useSetting } from '../settings/store';
 
-export function useNotificationTimer() {
+export function dismissNotification(id: string) {
+  usePulseStore.getState().removeNotification(id);
+  pulseEventBus.emit({
+    id, type: EventType.NOTIFICATION_DISMISSED, source: 'Pulse',
+    timestamp: Date.now(), priority: 'NORMAL', payload: null,
+  });
+}
+
+export function useNotificationTimer(windowShown: boolean) {
   const mode = usePulseStore(state => state.mode);
   const notifications = usePulseStore(state => state.notifications);
-  const removeNotification = usePulseStore(state => state.removeNotification);
+
   const duration = useSetting('notificationDuration');
   
   const currentNotification = notifications[0];
 
   useEffect(() => {
-    if (!currentNotification || mode === 'expanded-notification') {
+    if (!windowShown || !currentNotification || mode !== 'notification') {
       return; // Pause timer if expanded, or if queue is empty
     }
     const timer = setTimeout(() => {
       const state = usePulseStore.getState();
-      if (state.mode !== 'expanded-notification') {
-        // Remove from store
-        removeNotification(currentNotification.id);
-        
-        // Let the engine know it was dismissed so it updates activity state
-        pulseEventBus.emit({
-          id: currentNotification.id,
-          type: EventType.NOTIFICATION_DISMISSED,
-          source: 'UserTimeout',
-          timestamp: Date.now(),
-          priority: 'NORMAL',
-          payload: null
-        });
+      if (state.mode === 'notification' && state.notifications[0]?.id === currentNotification.id) {
+        dismissNotification(currentNotification.id);
       }
     }, duration);
 
     return () => clearTimeout(timer);
-  }, [currentNotification, mode, removeNotification, duration]);
+  }, [currentNotification, mode, duration, windowShown]);
 }

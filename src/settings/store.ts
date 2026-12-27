@@ -1,3 +1,4 @@
+import { selectPosition } from './activity.ts';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { PulseSettings } from './types.ts';
@@ -24,7 +25,9 @@ export const useSettingsStore = create<SettingsStore>()(
       isLoaded: false,
       setSetting: (key, value) =>
         set((state) => ({
-          settings: { ...state.settings, [key]: value },
+          settings: key === 'position'
+            ? selectPosition(state.settings, value as PulseSettings['position'])
+            : { ...state.settings, [key]: value },
         })),
       resetSettings: () =>
         set({ settings: { ...DEFAULT_SETTINGS } }),

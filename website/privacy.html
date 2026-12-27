@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#faf9f6" />
   <meta name="description" content="What Pulse reads, stores, and transmits." />
   <title>Privacy Notes — Pulse</title>
+  <link rel="icon" type="image/svg+xml" sizes="any" href="./favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="./styles.css" />
@@ -61,15 +62,12 @@
       <div class="privacy-document-card reveal">
         <h2>Ephemeral Clipboard</h2>
         <p>Clipboard changes can be shown as temporary activity. Sanitized text previews are opt-in. Pulse does not keep
-          clipboard history. Preview data stays in volatile memory for the duration of the activity and is completely
-          purged after 3 seconds.</p>
+          clipboard history. Previews are temporary and are not saved to clipboard history.</p>
       </div>
 
       <div class="privacy-document-card reveal">
         <h2>Downloads & Browser Bridge</h2>
-        <p>The optional browser extension observes page calls to the browser Notification API and forwards download
-          events (filename and progress) to Pulse over the local loopback bridge (127.0.0.1). This information is sent
-          exclusively to the Pulse process on the same device, never to an external server.</p>
+        <p>The optional browser extension sends download details and supported web notifications to Pulse over the local loopback bridge (127.0.0.1). These can include filenames, progress, site hostnames, notification titles and message text. Browser policies may prevent some web alerts from reaching the extension.</p>
       </div>
 
       <div class="privacy-document-card reveal">
